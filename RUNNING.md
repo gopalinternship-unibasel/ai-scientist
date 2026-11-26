@@ -141,7 +141,7 @@ complete run takes a long time (see "Known limits"); you can close the tab
 and come back, the run continues on the server.
 
 On a finished plan: **Save as PDF** (the plan and its numbered references),
-**Share** (signed-in owner; copies a link with a share token that anyone can
+**Share** (the signed-in owner, or the browser that made the run without an account, through the function `create_share_link` of migration `20261126100000`; copies a link with a share token that anyone can
 open read-only, signed in or not; share-link viewers get no Refine or
 feedback buttons), **Refine** (creates version 2, 3, ... linked to the
 version it was made from; a refinement of a refinement works the same way,
