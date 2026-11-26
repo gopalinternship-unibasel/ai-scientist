@@ -7,6 +7,7 @@ import { displayQc } from "@/lib/noveltyDisplay";
 import { readableRationale } from "@/lib/rationale";
 import { budgetTotal, checkLabel, costLineItems, planCheckNotes, shownBudget, verifiedSource } from "@/lib/planIntegrity";
 import { catalogDisplay } from "@/lib/catalogStatus";
+import { critiqueScoreOutOf10 } from "@/lib/critiqueScore";
 import { madeByOlderPipeline } from "../../supabase/functions/_shared/pipelineVersion";
 
 const PAGE = { w: 210, h: 297 }; // A4 mm
@@ -432,7 +433,8 @@ export function exportPlanToPdf(
   if (extras.critique) {
     const c = extras.critique;
     heading(ctx, nextNo(), "Reviewer critique", footer);
-    kv(ctx, "Overall score", `${c.overall_score} / 10`, footer);
+    const score = critiqueScoreOutOf10(c.overall_score);
+    if (score !== null) kv(ctx, "Overall score", `${score} / 10`, footer);
     if (c.strengths?.length) {
       kv(ctx, "Strengths", "", footer);
       for (const x of c.strengths) bullet(ctx, x, footer);

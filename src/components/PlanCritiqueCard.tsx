@@ -1,5 +1,6 @@
 import { ShieldCheck, AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { PlanCritique } from "@/lib/samples";
+import { critiqueScoreOutOf10 } from "@/lib/critiqueScore";
 
 const sevColor: Record<PlanCritique["concerns"][number]["severity"], string> = {
   low: "border-success/40 bg-success/5 text-success",
@@ -18,9 +19,11 @@ export const PlanCritiqueCard = ({ critique }: { critique: PlanCritique }) => {
           Reviewer notes
         </span>
         <h2 className="font-serif text-xl font-semibold text-foreground">Peer review pass</h2>
-        <span className="ml-auto rounded-md border border-rule bg-paper px-3 py-1 font-mono text-xs">
-          Score {critique.overall_score}/10
-        </span>
+        {critiqueScoreOutOf10(critique.overall_score) !== null && (
+          <span className="ml-auto rounded-md border border-rule bg-paper px-3 py-1 font-mono text-xs">
+            Score {critiqueScoreOutOf10(critique.overall_score)}/10
+          </span>
+        )}
       </header>
 
       {critique.strengths.length > 0 && (

@@ -101,6 +101,18 @@ export function claimedBudgetAbove(text: string): number | null {
   return m[2] ? n * 1000 : n;
 }
 
+/**
+ * The critic is asked for an integer score from 1 to 10, but a model sometimes answers on a
+ * 100-point scale (run f0d84213 stored 70, shown as "70/10"). A score above 10 and at most 100 is
+ * read as a percentage; the result is rounded and kept within 1-10. Anything else is dropped.
+ */
+export function normalizeCritiqueScore(value: unknown): number | undefined {
+  const n = typeof value === "string" ? Number(value.trim()) : typeof value === "number" ? value : NaN;
+  if (!Number.isFinite(n) || n <= 0 || n > 100) return undefined;
+  const tenPoint = n > 10 ? n / 10 : n;
+  return Math.min(10, Math.max(1, Math.round(tenPoint)));
+}
+
 export function cleanCritique(
   critique: Critique | null,
   ctx: {
@@ -119,6 +131,11 @@ export function cleanCritique(
   const totalRaw = Number((ctx.plan as { budget?: { total_usd?: unknown } } | null)?.budget?.total_usd);
   const planTotal = Number.isFinite(totalRaw) && totalRaw > 0 ? totalRaw : null;
   const out: Critique = { ...critique };
+  if ("overall_score" in out) {
+    const score = normalizeCritiqueScore(out.overall_score);
+    if (score === undefined) delete out.overall_score;
+    else out.overall_score = score;
+  }
   const removed: { reason: string; issue: string }[] = [];
 
   const clean = (s: unknown) => (typeof s === "string" ? collapseRepeats(s) : s);

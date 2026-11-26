@@ -1,7 +1,7 @@
 // Critique clean-up, from the critiques of runs 78967afc and 739dddf1
 // (round-3 fix check, qwen2.5:3b) and the QA's round-2 examples.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { cleanCritique, collapseRepeats } from "./critiqueGuards.ts";
+import { cleanCritique, collapseRepeats, normalizeCritiqueScore } from "./critiqueGuards.ts";
 
 const plan = {
   materials: [{ name: "HepG2 cells", supplier: "ATCC" }, { name: "Metformin", supplier: "Sigma-Aldrich" }],
@@ -37,4 +37,14 @@ Deno.test("critique: real controlled substances and catalog numbers from the pla
   }, { plan: withSku });
   assertEquals(c?.concerns?.length, 2);
   assert(!c?.removed_concerns);
+});
+
+Deno.test("normalizeCritiqueScore: 1-10 kept, 100-point read as percent, junk dropped", () => {
+  assertEquals(normalizeCritiqueScore(7), 7);
+  assertEquals(normalizeCritiqueScore(70), 7);
+  assertEquals(normalizeCritiqueScore("85"), 9);
+  assertEquals(normalizeCritiqueScore(0), undefined);
+  assertEquals(normalizeCritiqueScore(250), undefined);
+  const cleaned = cleanCritique({ overall_score: 70, strengths: [], concerns: [] }, { plan: {} });
+  assertEquals(cleaned?.overall_score, 7);
 });
