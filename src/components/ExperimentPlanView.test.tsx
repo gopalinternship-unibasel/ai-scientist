@@ -170,3 +170,14 @@ describe("ExperimentPlanView catalog numbers (QA round 3)", () => {
     expect(cells[2].textContent).toMatch(/A1000\s*unverified/i);
   });
 });
+
+describe("ExperimentPlanView materials on a phone", () => {
+  it("labels every value of a material so the stacked card shows Unit and Total without a sideways scroll", () => {
+    renderView();
+    const table = screen.getByTestId("materials-table");
+    const row = table.querySelector("tbody tr")!;
+    const labels = [...row.querySelectorAll("td[data-label]")].map((td) => td.getAttribute("data-label"));
+    expect(labels).toEqual(["Supplier", "Cat #", "Qty", "Unit", "Total"]);
+    expect(table.parentElement?.className).not.toMatch(/(^|\s)overflow-x-auto/);
+  });
+});

@@ -242,6 +242,9 @@ function diffSections(a: ExperimentPlan, b: ExperimentPlan) {
   };
 }
 
+// A materials-table cell on a phone: label on the left, value on the right.
+const CARD_CELL = "max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-4 max-sm:py-0 max-sm:pr-0 max-sm:text-right before:max-sm:font-mono before:max-sm:text-[10px] before:max-sm:uppercase before:max-sm:tracking-wider before:max-sm:text-muted-foreground before:max-sm:content-[attr(data-label)]";
+
 export const ExperimentPlanView = ({
   plan, previousPlan, previousVersion, references, qc, critique, hypothesis, version = 1, runId, canGiveFeedback = false, ownerUserId, appliedFeedback, onShare: onShareRun,
 }: PlanViewProps) => {
@@ -467,9 +470,11 @@ export const ExperimentPlanView = ({
       </Section>
 
       <Section number="03" label="Materials & supply chain" icon={ShoppingCart} changed={changed?.materials} feedback={fb("materials")}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
+        {/* Below the sm breakpoint every material is a stacked card with a label on each value,
+            so no column hides behind a sideways scroll; from sm up it is the usual table. */}
+        <div className="sm:overflow-x-auto">
+          <table data-testid="materials-table" className="w-full text-sm max-sm:block">
+            <thead className="max-sm:hidden">
               <tr className="border-b border-rule text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                 <th className="py-2 pr-4 font-medium">Reagent</th>
                 <th className="py-2 pr-4 font-medium">Supplier</th>
@@ -479,15 +484,15 @@ export const ExperimentPlanView = ({
                 <th className="py-2 text-right font-medium">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-rule">
+            <tbody className="divide-y divide-rule max-sm:block">
               {plan.materials.map((m, i) => (
-                <tr key={i} className="align-top">
-                  <td className="py-2.5 pr-4">
+                <tr key={i} className="align-top max-sm:block max-sm:space-y-1 max-sm:py-3">
+                  <td className="py-2.5 pr-4 max-sm:block max-sm:py-0 max-sm:pr-0">
                     <div className="font-medium text-foreground inline-flex items-center gap-1.5">{m.name} <LessonMark ids={m.applied_lessons} lookup={lessonsById} /></div>
                     {m.notes && <div className="text-xs text-muted-foreground">{m.notes}</div>}
                   </td>
-                  <td className="py-2.5 pr-4 text-foreground/80">{m.supplier}</td>
-                  <td className="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                  <td data-label="Supplier" className={`${CARD_CELL} py-2.5 pr-4 text-foreground/80`}>{m.supplier}</td>
+                  <td data-label="Cat #" className={`${CARD_CELL} py-2.5 pr-4 font-mono text-xs text-muted-foreground`}>
                     {(() => {
                       // Only a number a catalogue confirmed is shown plainly (lib/catalogStatus.ts).
                       const c = catalogDisplay(m);
@@ -502,22 +507,22 @@ export const ExperimentPlanView = ({
                       );
                     })()}
                   </td>
-                  <td className="py-2.5 pr-4 text-foreground/80">{m.quantity}</td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-xs">
+                  <td data-label="Qty" className={`${CARD_CELL} py-2.5 pr-4 text-foreground/80`}>{m.quantity}</td>
+                  <td data-label="Unit" className={`${CARD_CELL} py-2.5 pr-4 text-right font-mono text-xs`}>
                     {fmtUsd(m.unit_cost_usd)}
                   </td>
-                  <td className="py-2.5 text-right font-mono text-sm font-medium">
+                  <td data-label="Total" className={`${CARD_CELL} py-2.5 text-right font-mono text-sm font-medium`}>
                     {fmtUsd(m.total_cost_usd)}
                   </td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-foreground/20">
-                <td colSpan={5} className="py-3 text-right font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <tfoot className="max-sm:block">
+              <tr className="border-t-2 border-foreground/20 max-sm:flex max-sm:items-center max-sm:justify-between">
+                <td colSpan={5} className="py-3 text-right font-mono text-[11px] uppercase tracking-wider text-muted-foreground max-sm:block max-sm:text-left">
                   Materials subtotal
                 </td>
-                <td className="py-3 text-right font-mono text-sm font-semibold">
+                <td className="py-3 text-right font-mono text-sm font-semibold max-sm:block">
                   {fmtUsd(materialsTotal)}
                 </td>
               </tr>
