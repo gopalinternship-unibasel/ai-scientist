@@ -1,7 +1,6 @@
 # Local self-hosted Supabase stack for AI Scientist.
 #
-# The original hosted Supabase project (hdutcpduikzrrlisbker) no longer
-# exists. This file now drives a local stack started with `supabase start`
+# This file drives a local stack started with `supabase start`
 # (see RUNNING.md). Ports follow the cv-project-fixes port plan so this stack
 # can run next to the other projects on the same machine.
 project_id = "ai-research-assistant"

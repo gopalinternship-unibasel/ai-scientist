@@ -4,8 +4,8 @@
 // scientists submitted on PAST plans for similar experiments and inject them
 // as few-shot guidance into the planner prompt.
 //
-// Similarity = cosine over a 768-d embedding (Gemini text-embedding-004 on
-// the hosted build, nomic-embed-text locally) of (correction + hypothesis
+// Similarity = cosine over a 768-d embedding (@cf/baai/bge-base-en-v1.5 on
+// the hosted demo, nomic-embed-text locally) of (correction + hypothesis
 // excerpt). Falls back gracefully to an empty list
 // if embeddings or the RPC are unavailable — the planner still works, just
 // without the cross-run boost.
@@ -30,8 +30,9 @@ export interface FeedbackHint {
   score: number;
 }
 
-// Cosine floor — below this we treat hits as noise. 0.55 was tuned for
-// Gemini text-embedding-004; nomic-embed-text scores unrelated biology texts
+// Cosine floor — below this we treat hits as noise. 0.55 is the default of an earlier
+// embedding model (Gemini text-embedding-004); the hosted demo now embeds with
+// @cf/baai/bge-base-en-v1.5, and nomic-embed-text scores unrelated biology texts
 // around 0.5-0.6, so the local env raises it (FEEDBACK_MIN_SIMILARITY=0.7).
 export const DEFAULT_FEEDBACK_MIN_SIMILARITY = 0.55;
 function minSimilarity(): number {

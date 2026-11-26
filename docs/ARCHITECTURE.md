@@ -439,7 +439,7 @@ graph LR
 
 Two retrieval paths feed every planner call:
 
-1. **Per-hypothesis hints** — up to 5 feedback rows whose embedding is closest to the current hypothesis, above a cosine floor (`FEEDBACK_MIN_SIMILARITY`; code default 0.55, tuned for Gemini embeddings; 0.7 in the local env for nomic-embed-text).
+1. **Per-hypothesis hints** — up to 5 feedback rows whose embedding is closest to the current hypothesis, above a cosine floor (`FEEDBACK_MIN_SIMILARITY`; code default 0.55, from an earlier Gemini embedding model, the hosted demo embeds with `@cf/baai/bge-base-en-v1.5`; 0.7 in the local env for nomic-embed-text).
 2. **Per-domain house rules** — distilled wisdom from clustered corrections in the same domain, up to 8 per domain, of which only the rules that fit the hypothesis reach the prompt (`planGuards.filterRelevantRules`).
 
 The Admin → Uplift panel tracks `uplift_sum / uplift_n` per lesson and

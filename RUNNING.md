@@ -1,8 +1,6 @@
 # Running AI Scientist locally
 
-The hosted backend this app was first built on (Supabase project
-`hdutcpduikzrrlisbker`) no longer exists. This guide runs the whole system on
-one Windows PC; section 11 describes the live deployment at
+This guide runs the whole system on one Windows PC; section 11 describes the live deployment at
 https://gopalinternship-unibasel.github.io/ai-scientist/. Locally it runs:
 
 - a local Supabase stack in Docker (Postgres with the 20 original
@@ -378,7 +376,7 @@ checked against the running stack with the scripts in
 
 Builds: `bun run build:dev` builds against the local stack
 (`.env.development.local`); plain `bun run build` uses the committed `.env`,
-which still points at the deleted hosted project.
+which holds placeholders only (the hosted build gets its values from the repository variables, section 11).
 
 ## 8. Troubleshooting
 
@@ -391,7 +389,7 @@ which still points at the deleted hosted project.
 | `permission denied for function match_plan_feedback` (or `bump_feedback_dup`, `cleanup_stale_runs`, ...) | Intended: those RPCs are for the service role only (migration `20261110090000`). Call them with the service-role key, as the edge functions do. |
 | `permission denied for table plan_feedback` when a client PATCHes `hidden`, `dup_count` or `embedding` | Intended: clients may change only `rating` and `correction`; moderators use `set_feedback_hidden`. |
 | Run failed with "Run timed out - connection lost or generation stalled" | No heartbeat for 20 minutes: the runtime was restarted or stopped while the run was in progress. Press Retry. |
-| Frontend talks to the dead hosted project | `.env.development.local` is missing: run `start-local.ps1` again (it rewrites the file). |
+| Frontend does not reach the local stack (it uses the placeholders of `.env`) | `.env.development.local` is missing: run `start-local.ps1` again (it rewrites the file). |
 | Sign-in fails | `.local-test-user.json` is stale: `start-local.ps1` re-checks and recreates the test users. |
 | Admin distillation / eval seem to do nothing | They run in the background; watch the runtime log for `distill_done` or new rows under Recent eval batches. |
 | Ollama log shows `slot context shift` | The model's context window is too small for prompt + plan: Ollama drops the start of the prompt mid-answer and the plan loses its instructions. Use a model created with `"num_ctx":8192` (see Prerequisites); `start-local.ps1` fixes `qwen2.5-3b-4threads` itself. |
@@ -657,7 +655,7 @@ never go into a file in this repository.
 | `AI_EXTRA_BODY` | Function secrets, optional | A JSON object whose fields are added to every chat request. On Cloudflare `{"chat_template_kwargs":{"enable_thinking":false}}` turns the models' thinking off: a short structured answer took about 1.2 seconds instead of 3 to 6, and with thinking on a plan request spent its whole token budget thinking and returned no plan. |
 | `AI_EMBED_MODEL`, `AI_EMBED_BASE_URL`, `AI_EMBED_API_KEY` | Function secrets | Embedding model and, if different from chat, its URL and key. Empty model: embeddings off, the app runs in its degraded mode. Value on Cloudflare: `@cf/baai/bge-base-en-v1.5`, which returns 768 numbers by itself, so `AI_EMBED_DIMENSIONS` stays unset. `@cf/google/embeddinggemma-2` is refused by the OpenAI-compatible embeddings route (HTTP 400). |
 | `AI_EMBED_DIMENSIONS` | Function secrets, optional | `true` asks the provider for 768-dimensional vectors; a whole number asks for that many. The database column is `vector(768)`, so any other number needs a migration of `plan_feedback.embedding` and the two match functions first. Vectors of the wrong size are rejected. |
-| `LIT_EMBED_MIN_SIMILARITY` (default 0.66), `LIT_EMBED_MARGIN` (0.15), `FEEDBACK_MIN_SIMILARITY` (0.55), `EXACT_EMBED_MIN` (0.78) | Function secrets, optional | Similarity thresholds, numbers between 0 and 1. The first, second and fourth default were measured for the local embedding model (nomic-embed-text), the feedback floor of 0.55 dates from Google's text-embedding-004; set them again when the model changes. A lower `LIT_EMBED_MIN_SIMILARITY` (about 0.5) keeps the related-work filter from dropping every paper while the values are not calibrated. |
+| `LIT_EMBED_MIN_SIMILARITY` (default 0.66), `LIT_EMBED_MARGIN` (0.15), `FEEDBACK_MIN_SIMILARITY` (0.55), `EXACT_EMBED_MIN` (0.78) | Function secrets, optional | Similarity thresholds, numbers between 0 and 1. The first, second and fourth default were measured for the local embedding model (nomic-embed-text), the feedback floor of 0.55 dates from an earlier embedding model (Google's text-embedding-004; the hosted demo now embeds with `@cf/baai/bge-base-en-v1.5`); set them again when the model changes. A lower `LIT_EMBED_MIN_SIMILARITY` (about 0.5) keeps the related-work filter from dropping every paper while the values are not calibrated. |
 | `PLAN_REPAIR_ATTEMPTS` | Function secrets | `0`: no second plan attempt. Measured on 17 Nov 2026 with the values above: a run takes about 45 to 55 seconds without it and about 100 seconds with one second attempt, which leaves too little margin under 150 seconds (in that test the critique was not stored). |
 | `RUN_LIMIT_GLOBAL_PER_DAY`, `RUN_LIMIT_ANON_PER_DAY`, `RUN_LIMIT_USER_PER_DAY` | Function secrets | Daily caps on new AI runs: over all visitors, per visitor address without sign-in, per signed-in user. Start values 20, 3 and 6: a run costs roughly 150 to 200 Cloudflare neurons, and the 10,000 a day are shared with anything else on the same Cloudflare account. A cap that is not set does not apply; when none is set the local rule (100 runs per hour per user or address) stays. The check counts and then inserts, without a lock, so several requests that arrive in the same instant can overshoot a cap by a few runs. Only runs that call the AI count: a cached plan is replayed free and is not counted; a refinement counts. A refused run gets HTTP 429 with a plain message. |
 | `SEMANTIC_SCHOLAR_API_KEY` | Function secrets, optional | As in section 10. |
