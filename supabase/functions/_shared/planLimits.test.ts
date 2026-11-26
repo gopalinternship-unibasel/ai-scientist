@@ -14,6 +14,8 @@ Deno.test("limits: under, below and less than are read as strict", () => {
     "The budget must be less than $3,000.",
     "Keep the total budget lower than $3,000.",
     "Stay under $3,000 in total.",
+    "Budget < $3,000.",
+    "Keep the total budget < $3,000.",
   ]) {
     assertEquals(read(text), { max_budget_usd: 3000, max_budget_strict: true }, text);
   }
@@ -30,6 +32,9 @@ Deno.test("limits: or less, at most, maximum, no more than, up to and within inc
     "Stay within $3,000.",
     "The budget must not exceed $3,000.",
     "Budget of $3,000 or under.",
+    "Keep it at or below $3,000.",
+    "Keep it at or under $3,000.",
+    "Budget <= $3,000.",
   ]) {
     assertEquals(read(text), { max_budget_usd: 3000 }, text);
   }
@@ -42,6 +47,23 @@ Deno.test("limits: isStrictLimit looks only at the wording of the limit", () => 
   assertFalse(isStrictLimit("$3,000 or below"));
   assertFalse(isStrictLimit("at most $3,000"));
   assertFalse(isStrictLimit("no more than $3,000"));
+  assertFalse(isStrictLimit("below $3,000", "keep it at or "));
+  assertFalse(isStrictLimit("at or under $3,000"));
+  assert(isStrictLimit("< $3,000"));
+  assertFalse(isStrictLimit("<= $3,000"));
+});
+
+Deno.test("limits: a plan of exactly a strict cap says so instead of '$0 over'", () => {
+  const detail = (p: unknown, c: Parameters<typeof verifyPlan>[1]) =>
+    verifyPlan(p, c).verification.issues.find((i) => /budget_not_met|budget_cap_not_met/.test(i.kind))?.detail ?? "";
+  const hyp = detail(plan(5000), { hypothesis: "Metformin lowers glucose output in HepG2 cells. Total budget under $5,000.", references: [] });
+  assert(hyp.includes("this plan totals exactly $5,000, which is not below it"), hyp);
+  assertFalse(hyp.includes("$0 over"));
+  const ref = detail(plan(3000), ctx("Keep the total budget below $3,000."));
+  assert(ref.includes("totals exactly $3,000, which is not below it"), ref);
+  // A strict cap that is exceeded keeps the old wording; an inclusive cap at the figure raises nothing.
+  assert(detail(plan(3300), ctx("Keep the total budget below $3,000.")).includes("$300 over"));
+  assertEquals(detail(plan(3000), ctx("Keep it at or below $3,000.")), "");
 });
 
 Deno.test("limits: a strict cap is broken by the figure itself, an inclusive one only past the 1% allowance", () => {

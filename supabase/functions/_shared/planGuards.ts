@@ -435,12 +435,17 @@ interface BudgetCap { usd: number; currency?: string; strict?: boolean }
 
 /**
  * Whether the matched wording asks for strictly less ("under", "below",
- * "less than", "lower than") rather than "at most": "$3,000 or less", "at
- * most $3,000", "maximum $3,000", "no more than $3,000", "up to", "within"
- * include the figure itself, and so does "$3,000 or under".
+ * "less than", "lower than", "< $3,000") rather than "at most": "$3,000 or
+ * less", "at most $3,000", "maximum $3,000", "no more than $3,000", "up to",
+ * "within" and "<= $3,000" include the figure itself, and so do "$3,000 or
+ * under", "at or below $3,000" and "at or under $3,000". `before` is the text
+ * in front of the matched wording.
  */
-export function isStrictLimit(matched: string): boolean {
-  return /(?<![a-z])(?:under|below|beneath|less than|lower than)(?![a-z])/.test(matched)
+export function isStrictLimit(matched: string, before = ""): boolean {
+  // "at or below $3,000" / "at or under $3,000": the matched wording starts at
+  // "below" / "under" and the "at or" sits just before it. "<" is strict, "<=" is not.
+  if (/\bat\s+or\s+$/i.test(before) || /\bat\s+or\s+(?:below|under)\b/i.test(matched)) return false;
+  return /(?<![a-z])(?:under|below|beneath|less than|lower than|<(?!=))(?![a-z])/.test(matched)
     && !/\bor\s+(?:less|lower|below|under|cheaper)\b/.test(matched);
 }
 
@@ -499,7 +504,7 @@ function findBudgetCap(s: string, patterns: CapPattern[], markedOnly: boolean): 
       const top = upper ? money(upper[1], upper[2] ?? g.mult) : null;
       if (top && top > v) v = top;
       const currency = OTHER_CURRENCY.find(([cur]) => cur.test(mark))?.[1];
-      found.push({ usd: v, ...(currency ? { currency } : {}), ...(isStrictLimit(m[0]) ? { strict: true } : {}), at, kind });
+      found.push({ usd: v, ...(currency ? { currency } : {}), ...(isStrictLimit(m[0], head) ? { strict: true } : {}), at, kind });
     }
   }
   if (!found.length) return undefined;
@@ -902,7 +907,7 @@ export function verifyPlan(
           kind: "budget_total_corrected",
           severity: "medium",
           detail: change
-            ? `The model's budget total (${stated === null ? "missing" : usd(stated)}) did not equal the sum of its line items with the corrected materials line (${usd(check.line_item_sum)}); the total now shows the sum.`
+            ? `The model's budget total (${stated === null ? "missing" : usd(stated)}) did not equal the sum of its line items with the ${change.lines && change.lines > 1 ? "added materials difference" : "corrected materials line"} (${usd(check.line_item_sum)}); the total now shows the sum.`
             : `The model's budget total (${stated === null ? "missing" : usd(stated)}) did not equal the sum of its line items (${usd(check.line_item_sum)}); the total now shows the sum.`,
         });
       }
@@ -1029,14 +1034,16 @@ export function verifyPlan(
 
   // 6) Limits: a budget cap the hypothesis states, and the refinement's limits.
   const total = Number(plan.budget?.total_usd) || 0;
-  const overBy = (cap: number) => `this plan totals ${usd(total)}${lineItemSummary(plan.budget) ? ` (${lineItemSummary(plan.budget)})` : ""}, ${usd(total - cap)} over`;
+  const overBy = (cap: number, strict: boolean) => strict && Math.round(total * 100) === Math.round(cap * 100)
+    ? `this plan totals exactly ${usd(total)}, which is not below it`
+    : `this plan totals ${usd(total)}${lineItemSummary(plan.budget) ? ` (${lineItemSummary(plan.budget)})` : ""}, ${usd(total - cap)} over`;
   const hypLimit = hypothesisBudgetLimit(ctx.hypothesis);
   const hypCap = hypLimit?.usd;
   if (hypCap !== undefined && plan.budget && exceedsCap(total, hypCap, hypLimit!.strict)) {
     issues.push({
       kind: "budget_cap_not_met",
       severity: "high",
-      detail: `The hypothesis sets a budget ${hypLimit!.strict ? "below" : "of at most"} ${usd(hypCap)}; ${overBy(hypCap)}.`,
+      detail: `The hypothesis sets a budget ${hypLimit!.strict ? "below" : "of at most"} ${usd(hypCap)}; ${overBy(hypCap, !!hypLimit!.strict)}.`,
     });
   }
   // The refinement's own limits and those of earlier refinements in the
@@ -1054,7 +1061,7 @@ export function verifyPlan(
       issues.push({
         kind: "refinement_budget_not_met",
         severity: "high",
-        detail: `${asked("budget")} a budget ${constraints.max_budget_strict ? "below" : "of at most"} ${cap}; ${overBy(constraints.max_budget_usd)}.`,
+        detail: `${asked("budget")} a budget ${constraints.max_budget_strict ? "below" : "of at most"} ${cap}; ${overBy(constraints.max_budget_usd, !!constraints.max_budget_strict)}.`,
       });
     }
   }

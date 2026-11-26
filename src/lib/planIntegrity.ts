@@ -62,7 +62,7 @@ export function planCheckNotes(plan: ExperimentPlan, references: RefLike[]): Pla
         if (i.kind === "unverified_sources_removed") return { ...i, detail: withoutRemovedExample(i.detail) };
         // The stored total note named the old sum; the shown total now includes the raised materials line.
         if (materialsNote && i.kind === "budget_total_corrected" && stated != null && shownSum != null) {
-          return { ...i, detail: `The model's budget total (${usd(stated)}) did not equal the sum of its line items with the corrected materials line (${usd(shownSum)}); the total now shows the sum.` };
+          return { ...i, detail: `The model's budget total (${usd(stated)}) did not equal the sum of its line items with the ${shown.materialsLine?.lines && shown.materialsLine.lines > 1 ? "added materials difference" : "corrected materials line"} (${usd(shownSum)}); the total now shows the sum.` };
         }
         return i;
       });

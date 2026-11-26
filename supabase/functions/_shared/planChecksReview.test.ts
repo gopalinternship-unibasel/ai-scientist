@@ -345,7 +345,7 @@ Deno.test("budget: several materials lines are compared with the table together,
   assertEquals(reconcileMaterialsLine(short.budget, RUN_42C.materials).change, null, "a second pass changes nothing");
   assertEquals(
     materialsLineNote(short.change!, (n) => "$" + n),
-    "The budget's Materials lines ($125 in total) were raised to the materials table subtotal ($190): the $65 difference is shown as its own line, no listed line was changed, and the total includes it.",
+    "The budget's Materials lines ($125 in total) were below the materials table subtotal ($190): the $65 difference was added as its own line, no listed line was changed, and the total includes it.",
   );
   // One line, as before.
   assertEquals(reconcileMaterialsLine({ line_items: [{ category: "Materials", amount_usd: 100 }] }, RUN_42C.materials).budget.line_items?.[0].amount_usd, 190);

@@ -62,6 +62,6 @@ describe("materials lines that are short of the materials table", () => {
     expect(lines[3][1]).toBe(595);
     expect(budgetTotal(shownBudget(several))).toBe(6395);
     const note = planCheckNotes(several, []).find((n) => n.kind === "materials_line_corrected");
-    expect(note?.detail).toBe("The budget's Materials lines ($700 in total) were raised to the materials table subtotal ($1,295): the $595 difference is shown as its own line, no listed line was changed, and the total includes it.");
+    expect(note?.detail).toBe("The budget's Materials lines ($700 in total) were below the materials table subtotal ($1,295): the $595 difference was added as its own line, no listed line was changed, and the total includes it.");
   });
 });

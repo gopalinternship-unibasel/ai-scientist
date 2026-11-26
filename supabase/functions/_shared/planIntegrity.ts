@@ -277,7 +277,7 @@ export interface MaterialsLineChange {
 /** The note the reader sees when the budget's materials lines were short of the materials table. */
 export function materialsLineNote(c: MaterialsLineChange, usd: (n: number) => string): string {
   if (c.lines && c.lines > 1) {
-    return `The budget's Materials lines (${usd(c.stated)} in total) were raised to the materials table subtotal (${usd(c.table)}): the ${usd(c.table - c.stated)} difference is shown as its own line, no listed line was changed, and the total includes it.`;
+    return `The budget's Materials lines (${usd(c.stated)} in total) were below the materials table subtotal (${usd(c.table)}): the ${usd(c.table - c.stated)} difference was added as its own line, no listed line was changed, and the total includes it.`;
   }
   return `The budget line "${c.category}" (${usd(c.stated)}) was lower than the materials table subtotal (${usd(c.table)}); it now shows the subtotal, and the total includes it.`;
 }
@@ -304,7 +304,7 @@ export function materialsSubtotal(materials: MaterialCostLike[] | undefined | nu
  * "Materials" line per material, $120 + $25 + $20 + $15 + $10 for a $190
  * table). They are compared together: raising the first one to the whole
  * subtotal counted the other four twice ($260). When their sum is short,
- * the first line is raised by the shortfall.
+ * the shortfall is added as a line of its own and no listed line is changed.
  */
 export function reconcileMaterialsLine<B extends BudgetLike>(
   budget: B,
