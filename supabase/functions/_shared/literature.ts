@@ -247,9 +247,13 @@ function titleKey(t: string): string {
  * For a single source, try each query in order until one returns results.
  * Uses shorter timeouts for degraded (non-first) queries.
  */
-async function searchSourceWithFallback(
+export async function searchSourceWithFallback(
   sourceFn: (q: string, t: number) => Promise<LitPaper[]>,
   queries: string[],
+  // Circuit breaker: after one failure, skip the remaining queries of this
+  // search (used for Semantic Scholar, whose failed calls are retried and so
+  // cost several seconds each).
+  stopAfterFailure = false,
 ): Promise<{ papers: LitPaper[]; status: PromiseSettledResult<LitPaper[]>["status"] }> {
   // Keep firing queries (full → expanded → degraded → expanded-degraded)
   // and merge results, deduped by externalId/title, until we have ≥10
@@ -277,6 +281,7 @@ async function searchSourceWithFallback(
       }
     } catch {
       lastErr = true;
+      if (stopAfterFailure) break;
     }
   }
   if (merged.length > 0) return { papers: merged, status: "fulfilled" };
@@ -287,7 +292,10 @@ async function searchSourceWithFallback(
 /**
  * Merge papers from several sources. Dedup priority is the order of the list
  * (S2 / OpenAlex before PubMed: they carry abstracts), by DOI, then by
- * normalised title. The kept paper remembers the other sources that found it
+ * normalised title. Two papers that both have a DOI are the same paper only
+ * when the DOIs are equal (different DOIs with the same long title prefix are
+ * different papers); a duplicate's DOI is copied to a kept paper that has
+ * none, so later records with that DOI merge too. The kept paper remembers the other sources that found it
  * in alsoFoundIn, so a paper PubMed and OpenAlex both returned is shown as
  * found in both.
  */
@@ -299,8 +307,17 @@ export function mergePapers(papers: LitPaper[]): LitPaper[] {
     if (!p.title) continue;
     const doiKey = p.externalId && p.externalId.startsWith("10.") ? p.externalId : null;
     const tKey = titleKey(p.title);
-    const kept = (doiKey ? byDoi.get(doiKey) : undefined) ?? (tKey ? byTitle.get(tKey) : undefined);
+    let kept = doiKey ? byDoi.get(doiKey) : undefined;
+    if (!kept && tKey) {
+      const byName = byTitle.get(tKey);
+      const nameDoi = byName?.externalId && byName.externalId.startsWith("10.") ? byName.externalId : null;
+      if (byName && !(doiKey && nameDoi)) kept = byName;
+    }
     if (kept) {
+      if (doiKey && !(kept.externalId && kept.externalId.startsWith("10."))) {
+        kept.externalId = p.externalId;
+        byDoi.set(doiKey, kept);
+      }
       const also = new Set(kept.alsoFoundIn ?? []);
       if (p.source !== kept.source) also.add(p.source);
       if (also.size > 0) kept.alsoFoundIn = [...also];
@@ -308,7 +325,7 @@ export function mergePapers(papers: LitPaper[]): LitPaper[] {
     }
     const copy: LitPaper = { ...p };
     if (doiKey) byDoi.set(doiKey, copy);
-    if (tKey) byTitle.set(tKey, copy);
+    if (tKey && !byTitle.has(tKey)) byTitle.set(tKey, copy);
     merged.push(copy);
   }
   return merged;
@@ -331,7 +348,7 @@ export async function searchLiterature(query: string, rankText?: string): Promis
   const queries = degradedQueries(query);
 
   const [s2Result, oaResult, pmResult] = await Promise.all([
-    searchSourceWithFallback(searchS2, queries),
+    searchSourceWithFallback(searchS2, queries, true),
     searchSourceWithFallback(searchOpenAlex, queries),
     searchSourceWithFallback(searchPubMed, queries),
   ]);

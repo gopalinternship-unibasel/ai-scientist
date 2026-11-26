@@ -1,7 +1,7 @@
 // Tests for the Semantic Scholar client in literature.ts (stubbed network).
 // Run: deno test --allow-net --allow-env --allow-read supabase/functions/_shared/
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { type LitPaper, mergePapers, searchPubMed, searchS2 } from "./literature.ts";
+import { type LitPaper, mergePapers, searchPubMed, searchS2, searchSourceWithFallback } from "./literature.ts";
 
 const page = { data: [{ paperId: "p1", title: "Trehalose cryopreservation", year: 2015, externalIds: { DOI: "10.1/ABC" }, authors: [{ name: "A" }] }] };
 
@@ -97,4 +97,43 @@ Deno.test("mergePapers does not list a source twice or the kept paper's own sour
   ]);
   assertEquals(merged.length, 1);
   assertEquals(merged[0].alsoFoundIn, ["pubmed"]);
+});
+
+Deno.test("mergePapers keeps two papers with different DOIs and the same long title prefix", () => {
+  const long = "A very long shared title prefix about trehalose cryopreservation of mammalian cells in suspension";
+  const merged = mergePapers([
+    paper("s2", `${long} part one`, "10.1/a"),
+    paper("openalex", `${long} part two`, "10.1/b"),
+  ]);
+  assertEquals(merged.length, 2);
+  assertEquals(merged[0].alsoFoundIn, undefined);
+});
+
+Deno.test("mergePapers merges by title when only one of the two has a DOI, and keeps the DOI", () => {
+  const merged = mergePapers([
+    paper("s2", "Same paper", undefined),
+    paper("pubmed", "Same paper", "10.9/x"),
+  ]);
+  assertEquals(merged.length, 1);
+  assertEquals(merged[0].externalId, "10.9/x");
+  assertEquals(merged[0].alsoFoundIn, ["pubmed"]);
+  // The DOI is indexed: a later record with it merges into the first entry.
+  const again = mergePapers([
+    paper("s2", "Same paper", undefined),
+    paper("pubmed", "Same paper", "10.9/x"),
+    paper("openalex", "Completely different title", "10.9/x"),
+  ]);
+  assertEquals(again.length, 1);
+  assertEquals(again[0].alsoFoundIn, ["pubmed", "openalex"]);
+});
+
+Deno.test("searchSourceWithFallback skips the remaining queries after a failure when asked to", async () => {
+  let calls = 0;
+  const failing = () => { calls++; return Promise.reject(new Error("Semantic Scholar server error (503)")); };
+  const r = await searchSourceWithFallback(failing, ["a", "b", "c", "d"], true);
+  assertEquals(calls, 1);
+  assertEquals(r.status, "rejected");
+  calls = 0;
+  await searchSourceWithFallback(failing, ["a", "b", "c", "d"]);
+  assertEquals(calls, 4);
 });
