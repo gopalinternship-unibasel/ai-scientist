@@ -261,13 +261,18 @@ export function exportPlanToPdf(
   ctx.page += 1;
   ctx.y = M;
 
+  // Section numbers come from a running counter, so a skipped optional
+  // section leaves no gap.
+  let sectionNo = 0;
+  const nextNo = () => String(++sectionNo).padStart(2, "0");
+
   // ── 01 Success criteria ──────────────────────────────────────────────────
-  heading(ctx, "01", "Success criteria", footer);
+  heading(ctx, nextNo(), "Success criteria", footer);
   for (const c of plan.success_criteria) bullet(ctx, c, footer);
   ctx.y += 4;
 
   // ── 02 Protocol ──────────────────────────────────────────────────────────
-  heading(ctx, "02", "Protocol", footer);
+  heading(ctx, nextNo(), "Protocol", footer);
   for (const s of plan.protocol) {
     ensureSpace(ctx, 12, footer);
     doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
@@ -283,7 +288,7 @@ export function exportPlanToPdf(
   }
 
   // ── 03 Materials ─────────────────────────────────────────────────────────
-  heading(ctx, "03", "Materials & supply chain", footer);
+  heading(ctx, nextNo(), "Materials & supply chain", footer);
   doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(120);
   doc.text("REAGENT", M, ctx.y);
   doc.text("SUPPLIER", M + 70, ctx.y);
@@ -317,7 +322,7 @@ export function exportPlanToPdf(
   ctx.y += 8;
 
   // ── 04 Budget ────────────────────────────────────────────────────────────
-  heading(ctx, "04", "Budget", footer);
+  heading(ctx, nextNo(), "Budget", footer);
   for (const li of costLineItems(shownBudget(plan).line_items)) {
     ensureSpace(ctx, 6, footer);
     doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(30);
@@ -337,7 +342,7 @@ export function exportPlanToPdf(
   ctx.y += 8;
 
   // ── 05 Timeline ──────────────────────────────────────────────────────────
-  heading(ctx, "05", "Timeline", footer);
+  heading(ctx, nextNo(), "Timeline", footer);
   for (const p of plan.timeline) {
     ensureSpace(ctx, 12, footer);
     doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
@@ -351,7 +356,7 @@ export function exportPlanToPdf(
   }
 
   // ── 06 Validation ────────────────────────────────────────────────────────
-  heading(ctx, "06", "Validation", footer);
+  heading(ctx, nextNo(), "Validation", footer);
   paragraph(ctx, plan.validation.approach, footer);
   ctx.y += 2;
   kv(ctx, "Primary metric", plan.validation.primary_metric, footer);
@@ -361,7 +366,7 @@ export function exportPlanToPdf(
   // ── 07 Statistical design ───────────────────────────────────────────────
   if (plan.statistical_design) {
     const sd = plan.statistical_design;
-    heading(ctx, "07", "Statistical design", footer);
+    heading(ctx, nextNo(), "Statistical design", footer);
     kv(ctx, "Groups", sd.groups.join(", "), footer);
     kv(ctx, "N per group", String(sd.n_per_group), footer);
     kv(ctx, "Primary test", sd.primary_test, footer);
@@ -375,7 +380,7 @@ export function exportPlanToPdf(
   // ── 08 Safety ────────────────────────────────────────────────────────────
   if (plan.safety) {
     const s = plan.safety;
-    heading(ctx, "08", "Safety & approvals", footer);
+    heading(ctx, nextNo(), "Safety & approvals", footer);
     const flags = [
       s.biosafety_level,
       s.irb_required ? "IRB required" : null,
@@ -392,7 +397,7 @@ export function exportPlanToPdf(
 
   // ── 09 Risks ─────────────────────────────────────────────────────────────
   if (plan.risks?.length) {
-    heading(ctx, "09", "Risks & mitigations", footer);
+    heading(ctx, nextNo(), "Risks & mitigations", footer);
     for (const r of plan.risks) {
       ensureSpace(ctx, 10, footer);
       doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
@@ -404,7 +409,7 @@ export function exportPlanToPdf(
 
   // ── 10 Team ──────────────────────────────────────────────────────────────
   if (plan.team?.length) {
-    heading(ctx, "10", "Team", footer);
+    heading(ctx, nextNo(), "Team", footer);
     for (const t of plan.team) {
       ensureSpace(ctx, 6, footer);
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(30);
@@ -417,7 +422,7 @@ export function exportPlanToPdf(
   // ── Literature check ─────────────────────────────────────────────────────
   if (extras.qc) {
     const qc = displayQc(extras.qc, hypothesis);
-    heading(ctx, "11", "Literature check", footer);
+    heading(ctx, nextNo(), "Literature check", footer);
     kv(ctx, "Novelty verdict", NOVELTY_LABEL[qc.signal] ?? String(qc.signal), footer);
     if (qc.rationale) kv(ctx, "Rationale", readableRationale(qc.rationale), footer);
     ctx.y += 2;
@@ -426,7 +431,7 @@ export function exportPlanToPdf(
   // ── Reviewer critique ────────────────────────────────────────────────────
   if (extras.critique) {
     const c = extras.critique;
-    heading(ctx, "12", "Reviewer critique", footer);
+    heading(ctx, nextNo(), "Reviewer critique", footer);
     kv(ctx, "Overall score", `${c.overall_score} / 10`, footer);
     if (c.strengths?.length) {
       kv(ctx, "Strengths", "", footer);
@@ -447,7 +452,7 @@ export function exportPlanToPdf(
 
   // ── References ───────────────────────────────────────────────────────────
   if (references.length) {
-    heading(ctx, "13", "References", footer);
+    heading(ctx, nextNo(), "References", footer);
     references.forEach((r, i) => {
       const authors = (r.authors ?? []).slice(0, 3).join(", ") + ((r.authors?.length ?? 0) > 3 ? " et al." : "");
       const meta = [authors, r.venue, r.year].filter(Boolean).join(" - ");

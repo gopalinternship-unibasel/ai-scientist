@@ -312,7 +312,8 @@ export const ExperimentPlanView = ({
   };
 
   const onShare = async () => {
-    // The signed-in owner gets a real public link (share token).
+    // The owner (signed in, or the browser that made the run) gets a real
+    // public link (share token); the page's onShareRun creates it.
     if (onShareRun) { onShareRun(); return; }
     // Anyone else can only pass on the link they are on. Without a share
     // token that link is private to this browser (RLS), so say so instead
