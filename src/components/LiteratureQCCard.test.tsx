@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
-import { LiteratureQCCard, alsoFoundInLabel } from "./LiteratureQCCard";
+import { LiteratureQCCard } from "./LiteratureQCCard";
+import { alsoFoundInLabel } from "@/lib/alsoFound";
 import { readableRationale } from "@/lib/rationale";
 
 describe("LiteratureQCCard rationale", () => {

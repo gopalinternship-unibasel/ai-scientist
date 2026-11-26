@@ -2,6 +2,7 @@ import { CheckCircle2, AlertTriangle, FileSearch, ExternalLink } from "lucide-re
 import type { LiteratureQC } from "@/lib/samples";
 import { readableRationale } from "@/lib/rationale";
 import { displayQc } from "@/lib/noveltyDisplay";
+import { alsoFoundInLabel } from "@/lib/alsoFound";
 
 const signalConfig = {
   not_found: {
@@ -26,14 +27,6 @@ const signalConfig = {
     description: "This experiment appears to have been conducted. Reconsider scope.",
   },
 } as const;
-
-const SOURCE_NAMES = { s2: "Semantic Scholar", openalex: "OpenAlex", pubmed: "PubMed" } as const;
-
-/** "also found in PubMed / Semantic Scholar" for a reference that several sources returned. */
-export function alsoFoundInLabel(also?: ("s2" | "openalex" | "pubmed")[]): string | null {
-  const names = (also ?? []).map((k) => SOURCE_NAMES[k]).filter(Boolean);
-  return names.length > 0 ? `also found in ${names.join(" / ")}` : null;
-}
 
 export const LiteratureQCCard = ({ qc: stored, hypothesis }: { qc: LiteratureQC; hypothesis?: string }) => {
   // Runs saved before the novelty verdict check get it here (noveltyDisplay.ts).
