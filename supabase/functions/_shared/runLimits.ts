@@ -133,3 +133,48 @@ export async function releaseRunSlot(db: RateLimitsTable, slotId: string | null)
     await db.from("rate_limits").delete().eq("id", slotId);
   } catch { /* the refund is best effort; the slot then ages out after 24 h */ }
 }
+
+/** rate_limits kind that counts calls of the LLM hypothesis gate. */
+export const GATE_KIND = "gate";
+/** At most this many gate calls per identifier in GATE_WINDOW_MINUTES. */
+export const GATE_MAX_CALLS = 20;
+export const GATE_WINDOW_MINUTES = 60;
+
+// Minimal shape of the supabase-js client used for the rolling-window count (keeps it testable).
+export interface RateWindowTable {
+  from(table: "rate_limits"): {
+    select(columns: "*", options: { count: "exact"; head: true }): {
+      eq(column: "identifier", value: string): {
+        eq(column: "kind", value: string): {
+          gte(column: "created_at", value: string): PromiseLike<{ count: number | null }>;
+        };
+      };
+    };
+    insert(values: { identifier: string; kind: string }): PromiseLike<unknown>;
+  };
+}
+
+/**
+ * Per-identifier rate limit over a rolling window: counts the rows of one
+ * kind in the last windowMinutes and, when there is room, records one more.
+ */
+export async function checkRateLimit(
+  db: RateWindowTable,
+  identifier: string,
+  kind: string,
+  windowMinutes: number,
+  max: number,
+  now: number = Date.now(),
+): Promise<{ ok: boolean; remaining: number; used: number; limit: number }> {
+  const since = new Date(now - windowMinutes * 60_000).toISOString();
+  const { count } = await db
+    .from("rate_limits")
+    .select("*", { count: "exact", head: true })
+    .eq("identifier", identifier)
+    .eq("kind", kind)
+    .gte("created_at", since);
+  const used = count ?? 0;
+  if (used >= max) return { ok: false, remaining: 0, used, limit: max };
+  await db.from("rate_limits").insert({ identifier, kind });
+  return { ok: true, remaining: max - used - 1, used: used + 1, limit: max };
+}

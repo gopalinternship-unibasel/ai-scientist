@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.104.1";
 import { publicKey, serviceKey } from "../_shared/supabaseKeys.ts";
 import {
-  DAY_MINUTES, decideRunLimit, hostedCapsActive, quotaFor, releaseRunSlot, reserveRunSlot, resolveRunCaps, RUN_KIND, type RunUsage,
+  DAY_MINUTES, checkRateLimit, decideRunLimit, GATE_KIND, GATE_MAX_CALLS, GATE_WINDOW_MINUTES, hostedCapsActive, quotaFor, releaseRunSlot, reserveRunSlot, resolveRunCaps, RUN_KIND, type RateWindowTable, type RunUsage,
 } from "../_shared/runLimits.ts";
 
 import { corsHeaders } from "../_shared/cors.ts";
@@ -35,7 +35,7 @@ import { fetchHouseRules } from "../_shared/houseRules.ts";
 import { planSchema, buildPlannerSystemPrompt, buildPlannerUserMessage } from "../_shared/plannerCore.ts";
 import { aiApiKey, contentAsJson, extractToolArgs, promptChars } from "../_shared/aiProvider.ts";
 import { tryParsePartial } from "../_shared/partialJson.ts";
-import { hashForNewRun, isReusableCacheRow, markRunDone } from "../_shared/runPersistence.ts";
+import { cacheRowAction, hashForNewRun, markRunDone } from "../_shared/runPersistence.ts";
 import {
   chooseRepaired, effectiveConstraints, filterRelevantRules, planDigest, refinementConstraintPrompt,
   repairableIssues, repairInstruction, verificationIssueLines, verifyPlan,
@@ -195,27 +195,6 @@ async function critiquePlan(
     const aiJson = await aiRes.json();
     return JSON.parse(extractToolArgs(aiJson) ?? "");
   } catch { return null; }
-}
-
-// Per-identifier rate limit (rolling window).
-async function checkRateLimit(
-  supabase: SupabaseClient,
-  identifier: string,
-  kind: string,
-  windowMinutes: number,
-  max: number,
-): Promise<{ ok: boolean; remaining: number; used: number; limit: number }> {
-  const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
-  const { count } = await supabase
-    .from("rate_limits")
-    .select("*", { count: "exact", head: true })
-    .eq("identifier", identifier)
-    .eq("kind", kind)
-    .gte("created_at", since);
-  const used = count ?? 0;
-  if (used >= max) return { ok: false, remaining: 0, used, limit: max };
-  await supabase.from("rate_limits").insert({ identifier, kind });
-  return { ok: true, remaining: max - used - 1, used: used + 1, limit: max };
 }
 
 let loggedForwarding = false;
@@ -471,7 +450,7 @@ serve(async (req) => {
     const ip = clientIp(req);
     const rlIdent = userId ? `user:${userId}` : `ip:${ip}`;
     if (!hostedCapsActive(runCaps)) {
-      const rl = await checkRateLimit(supabase, rlIdent, RUN_KIND, 60, 100);
+      const rl = await checkRateLimit(supabase as unknown as RateWindowTable, rlIdent, RUN_KIND, 60, 100);
       if (!rl.ok) {
         return new Response(JSON.stringify({
           error: userId
@@ -585,13 +564,11 @@ serve(async (req) => {
 
     const { data: cacheRow } = isRefinement ? { data: null } : await supabase
       .from("runs")
-      .select("id, hypothesis, qc, plan, critique")
+      .select("id, hypothesis, qc, plan, critique, progress, updated_at")
       .eq("hypothesis_hash", hHash)
       .eq("status", "done")
       .is("parent_run_id", null)
       .not("plan", "is", null)
-      // A plan whose independent review is missing is not replayed.
-      .not("critique", "is", null)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -600,7 +577,15 @@ serve(async (req) => {
     // migration 20261109200000), and re-run the deterministic plan guards on
     // it, so entries saved before a guard existed are served corrected.
     let cached: { id: string; qc: unknown; plan: unknown; critique: unknown } | null = null;
-    if (cacheRow && isReusableCacheRow(cacheRow) && typeof cacheRow.hypothesis === "string" && await hashHypothesis(cacheRow.hypothesis) === hHash) {
+    // A plan whose independent review is missing is not replayed. Once its
+    // review has ended it gives up the hash (otherwise it would keep the
+    // cache slot and every later run would fail to take it); while the review
+    // may still be running it is only skipped.
+    const cacheAction = cacheRow ? cacheRowAction(cacheRow) : "skip";
+    if (cacheRow && cacheAction === "retire") {
+      await supabase.from("runs").update({ hypothesis_hash: null }).eq("id", cacheRow.id);
+      console.log(JSON.stringify({ step: "cache_entry_retired", id: cacheRow.id, issues: ["no_critique"] }));
+    } else if (cacheRow && cacheAction === "serve" && typeof cacheRow.hypothesis === "string" && await hashHypothesis(cacheRow.hypothesis) === hHash) {
       const refs = ((cacheRow.qc as { references?: Reference[] } | null)?.references) ?? [];
       const { plan: checked, verification } = verifyPlan(cacheRow.plan, { hypothesis, references: refs });
       if (verification.issues.some((i) => i.severity === "high")) {
@@ -613,7 +598,7 @@ serve(async (req) => {
       } else {
         cached = { id: cacheRow.id, qc: cacheRow.qc, plan: checked, critique: cacheRow.critique };
       }
-    } else if (cacheRow && isReusableCacheRow(cacheRow)) {
+    } else if (cacheRow && cacheAction === "serve") {
       console.warn(JSON.stringify({ step: "cache_entry_rejected", id: cacheRow.id, reason: "hash does not match its hypothesis" }));
     }
 
@@ -747,6 +732,22 @@ serve(async (req) => {
           // proper progress UI rather than an idle home screen.
           if (!isRefinement) {
             setProgress({ stage: "gate" });
+            // Rejected inputs give their daily run back, so the gate itself
+            // needs a limit of its own on the hosted demo.
+            if (hostedCapsActive(runCaps)) {
+              const gl = await checkRateLimit(supabase as unknown as RateWindowTable, rlIdent, GATE_KIND, GATE_WINDOW_MINUTES, GATE_MAX_CALLS);
+              if (!gl.ok) {
+                await releaseRunSlot(supabase, rateSlotId);
+                const msg = "Too many inputs were checked from your connection in the last hour. Please try again later.";
+                await supabase.from("runs").update({
+                  status: "failed", error: encodeError("RATE_LIMIT", msg),
+                }).eq("id", runId);
+                send("error", { message: msg, kind: "RATE_LIMIT" });
+                stopHeartbeat();
+                closeStream();
+                return;
+              }
+            }
             const verdict = await gateHypothesis(hypothesis, AI_API_KEY);
             if (!verdict.ok) {
               // A rejected input is not a run: it does not use up a daily run.

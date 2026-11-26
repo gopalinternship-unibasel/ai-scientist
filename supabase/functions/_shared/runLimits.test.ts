@@ -129,3 +129,47 @@ Deno.test("releasing a slot without an id does nothing", async () => {
   await releaseRunSlot(db, null);
   assertEquals(rows.size, 1);
 });
+
+import { checkRateLimit, GATE_KIND, GATE_MAX_CALLS, type RateWindowTable } from "./runLimits.ts";
+
+// Fake rate_limits table: a count per (identifier, kind) and a log of inserts.
+function fakeRateDb(counts: Record<string, number>) {
+  const inserts: { identifier: string; kind: string }[] = [];
+  const sinceSeen: string[] = [];
+  const db: RateWindowTable = {
+    from: () => ({
+      select: () => ({
+        eq: (_c, identifier) => ({
+          eq: (_k, kind) => ({
+            gte: (_t, since) => {
+              sinceSeen.push(since);
+              return Promise.resolve({ count: counts[`${identifier}|${kind}`] ?? null });
+            },
+          }),
+        }),
+      }),
+      insert: (values) => { inserts.push(values); return Promise.resolve({}); },
+    }),
+  };
+  return { db, inserts, sinceSeen };
+}
+
+Deno.test("gate calls: the 20th in an hour is allowed, the 21st is refused and not recorded", async () => {
+  const { db, inserts, sinceSeen } = fakeRateDb({ [`ip:1.2.3.4|${GATE_KIND}`]: GATE_MAX_CALLS - 1 });
+  const now = Date.parse("2026-11-26T12:00:00Z");
+  const ok = await checkRateLimit(db, "ip:1.2.3.4", GATE_KIND, 60, GATE_MAX_CALLS, now);
+  assertEquals(ok, { ok: true, remaining: 0, used: 20, limit: 20 });
+  assertEquals(inserts, [{ identifier: "ip:1.2.3.4", kind: GATE_KIND }]);
+  assertEquals(sinceSeen[0], "2026-11-26T11:00:00.000Z");
+
+  const full = fakeRateDb({ [`ip:1.2.3.4|${GATE_KIND}`]: GATE_MAX_CALLS });
+  const refused = await checkRateLimit(full.db, "ip:1.2.3.4", GATE_KIND, 60, GATE_MAX_CALLS, now);
+  assertEquals(refused.ok, false);
+  assertEquals(full.inserts, []);
+});
+
+Deno.test("gate calls are counted per identifier", async () => {
+  const { db } = fakeRateDb({ [`ip:9.9.9.9|${GATE_KIND}`]: 50 });
+  assertEquals((await checkRateLimit(db, "ip:1.1.1.1", GATE_KIND, 60, GATE_MAX_CALLS)).ok, true);
+  assertEquals((await checkRateLimit(db, "ip:9.9.9.9", GATE_KIND, 60, GATE_MAX_CALLS)).ok, false);
+});

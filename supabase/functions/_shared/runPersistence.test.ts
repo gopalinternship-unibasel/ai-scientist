@@ -53,3 +53,22 @@ Deno.test("only a done run with a plan and a critique is reused from the cache",
   assertEquals(isReusableCacheRow({ plan: { title: "t" } }), false);
   assertEquals(isReusableCacheRow({ plan: null, critique: { verdict: "ok" } }), false);
 });
+
+import { cacheRowAction } from "./runPersistence.ts";
+
+Deno.test("cacheRowAction: a reviewed plan is served, a missing plan is skipped", () => {
+  assertEquals(cacheRowAction({ plan: { t: 1 }, critique: { verdict: "ok" } }), "serve");
+  assertEquals(cacheRowAction({ plan: null, critique: null }), "skip");
+});
+
+Deno.test("cacheRowAction: a plan without review is retired once its review has ended", () => {
+  const now = Date.parse("2026-11-26T12:00:00Z");
+  assertEquals(cacheRowAction({ plan: {}, critique: null, progress: { stage: "complete", critique: false } }, now), "retire");
+  assertEquals(cacheRowAction({ plan: {}, critique: null, progress: { stage: "critique" }, updated_at: "2026-11-26T11:55:00Z" }, now), "retire");
+});
+
+Deno.test("cacheRowAction: a plan whose review may still be running is skipped, not retired", () => {
+  const now = Date.parse("2026-11-26T12:00:00Z");
+  assertEquals(cacheRowAction({ plan: {}, critique: null, progress: { stage: "critique" }, updated_at: "2026-11-26T11:58:30Z" }, now), "skip");
+  assertEquals(cacheRowAction({ plan: {}, critique: null }, now), "skip");
+});
