@@ -45,4 +45,28 @@ describe("createScopedClient", () => {
     expect(createScopedClient({ shareToken: "same", asSignedInUser: true })).not.toBe(a);
     expect(createScopedClient()).toBe(createScopedClient({ shareToken: null }));
   });
+
+  it("logs no 'Multiple GoTrueClient instances' warning next to the main client", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://placeholder.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "placeholder-key");
+    vi.resetModules();
+    const { createClient } = await import("@supabase/supabase-js");
+    const { createScopedClient: fresh } = await import("./supabaseScoped");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // The main client keeps the default auth storage key; the scoped
+      // clients must not create a second auth instance with it.
+      createClient("https://placeholder.supabase.co", "placeholder-key");
+      fresh();
+      fresh({ shareToken: "a" });
+      fresh({ shareToken: "b" });
+      fresh({ asSignedInUser: true });
+      const text = warn.mock.calls.map((c) => c.join(" ")).join(" | ");
+      expect(text).not.toContain("Multiple GoTrueClient");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 });

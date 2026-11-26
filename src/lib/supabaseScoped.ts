@@ -27,9 +27,7 @@ const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
  */
 export function createScopedClient(opts?: { shareToken?: string | null; asSignedInUser?: boolean }) {
   // One client per (share token, owner token, signed-in) so that pages asking
-  // again (the run page and its feedback buttons) reuse it. Every client
-  // without an accessToken has its own GoTrue auth instance, and several of
-  // them make the browser log "Multiple GoTrueClient instances detected".
+  // again (the run page and its feedback buttons) reuse it.
   const key = JSON.stringify([opts?.shareToken ?? null, getOwnerToken(), !!opts?.asSignedInUser]);
   let client = scopedClients.get(key);
   if (!client) {
@@ -48,16 +46,15 @@ function buildScopedClient(opts?: { shareToken?: string | null; asSignedInUser?:
   };
   if (opts?.shareToken) headers["x-share-token"] = opts.shareToken;
 
-  if (opts?.asSignedInUser) {
-    return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      // With accessToken the client has no auth module of its own (no second
-      // GoTrue instance); null falls back to the anon key.
-      accessToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
-      global: { headers },
-    });
-  }
+  // With accessToken the client has no auth module of its own, so it creates
+  // no GoTrue instance (a second one makes the browser log "Multiple
+  // GoTrueClient instances detected"); a null token falls back to the
+  // publishable key. The no-session case always sends null.
+  const accessToken = opts?.asSignedInUser
+    ? async () => (await supabase.auth.getSession()).data.session?.access_token ?? null
+    : async () => null;
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
+    accessToken,
     global: { headers },
   });
 }
