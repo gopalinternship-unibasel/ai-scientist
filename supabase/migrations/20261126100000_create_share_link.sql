@@ -11,7 +11,10 @@
 -- anonymous owner, auth.uid() for an account. A run that an account owns can
 -- no longer be reached with its old anonymous token (claim_anonymous_runs
 -- clears it, and the check below requires owner_user_id IS NULL for the token
--- path). Anyone else gets NULL and nothing is written.
+-- path). Anyone else gets NULL, nothing is written and no row is locked.
+--
+-- search_path is empty, so every object is schema-qualified; the built-ins
+-- (replace, current_setting, gen_random_uuid, nullif) resolve from pg_catalog.
 --
 -- The existing policy "Anyone with share token can view run" is unchanged: a
 -- visitor with the link sends x-share-token and can read the run.
@@ -20,7 +23,7 @@ CREATE OR REPLACE FUNCTION public.create_share_link(p_run_id uuid)
 RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   r public.runs%ROWTYPE;
@@ -37,20 +40,22 @@ BEGIN
     ''
   );
 
-  SELECT * INTO r FROM public.runs WHERE id = p_run_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN NULL;
-  END IF;
-
-  IF NOT (
-    (auth.uid() IS NOT NULL AND r.owner_user_id = auth.uid())
-    OR (
-      r.owner_user_id IS NULL
-      AND r.owner_token IS NOT NULL
-      AND caller_token IS NOT NULL
-      AND r.owner_token = caller_token
+  -- The ownership test is part of the locking select, so only the owner's
+  -- call locks the row; anyone else gets no row and nothing is locked.
+  SELECT * INTO r
+  FROM public.runs
+  WHERE id = p_run_id
+    AND (
+      (auth.uid() IS NOT NULL AND owner_user_id = auth.uid())
+      OR (
+        owner_user_id IS NULL
+        AND owner_token IS NOT NULL
+        AND caller_token IS NOT NULL
+        AND owner_token = caller_token
+      )
     )
-  ) THEN
+  FOR UPDATE;
+  IF NOT FOUND THEN
     RETURN NULL;
   END IF;
 
