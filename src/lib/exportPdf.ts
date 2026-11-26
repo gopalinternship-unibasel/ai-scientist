@@ -2,7 +2,9 @@
 // Uses jsPDF directly so we get pixel-accurate page breaks, a real cover sheet,
 // and consistent typography — unlike `window.print()` which depended on screen CSS.
 import { jsPDF } from "jspdf";
-import type { ExperimentPlan, LiteratureQC } from "@/lib/samples";
+import type { ExperimentPlan, LiteratureQC, PlanCritique } from "@/lib/samples";
+import { displayQc } from "@/lib/noveltyDisplay";
+import { readableRationale } from "@/lib/rationale";
 import { budgetTotal, checkLabel, costLineItems, planCheckNotes, shownBudget, verifiedSource } from "@/lib/planIntegrity";
 import { catalogDisplay } from "@/lib/catalogStatus";
 import { madeByOlderPipeline } from "../../supabase/functions/_shared/pipelineVersion";
@@ -16,6 +18,12 @@ interface Ctx {
   y: number;
   page: number;
 }
+
+const NOVELTY_LABEL: Record<LiteratureQC["signal"], string> = {
+  not_found: "Not found - likely novel",
+  similar: "Similar work exists",
+  exact_match: "Exact match found",
+};
 
 const fmtUsd = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
@@ -126,6 +134,8 @@ function kv(ctx: Ctx, label: string, value: string, footer: () => void) {
 }
 
 /**
+ * @param extras the run's literature check (novelty verdict and rationale) and
+ *   the reviewer critique; each is printed as its own section when present.
  * @param references the run's literature-QC references. The protocol cites
  *   them as [N] (1-based, in this order), so the PDF lists them at the end;
  *   without the list an exported plan's citations could not be resolved.
@@ -135,6 +145,7 @@ export function exportPlanToPdf(
   hypothesis: string,
   version = 1,
   references: LiteratureQC["references"] = [],
+  extras: { qc?: LiteratureQC | null; critique?: PlanCritique | null } = {},
 ) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
 
@@ -154,7 +165,8 @@ export function exportPlanToPdf(
   }) as typeof doc.splitTextToSize;
 
   const ctx: Ctx = { doc, y: M, page: 1 };
-  const footer = () => drawFooter(doc, plan, ctx.page, null);
+  // Page footers are drawn once, in the final pass below (they carry "n / total").
+  const footer = () => {};
 
   // ── Cover page ────────────────────────────────────────────────────────────
   doc.setFont("helvetica", "bold");
@@ -245,7 +257,6 @@ export function exportPlanToPdf(
     }
   }
 
-  drawFooter(doc, plan, ctx.page, null);
   doc.addPage();
   ctx.page += 1;
   ctx.y = M;
@@ -403,9 +414,40 @@ export function exportPlanToPdf(
     }
   }
 
+  // ── Literature check ─────────────────────────────────────────────────────
+  if (extras.qc) {
+    const qc = displayQc(extras.qc, hypothesis);
+    heading(ctx, "11", "Literature check", footer);
+    kv(ctx, "Novelty verdict", NOVELTY_LABEL[qc.signal] ?? String(qc.signal), footer);
+    if (qc.rationale) kv(ctx, "Rationale", readableRationale(qc.rationale), footer);
+    ctx.y += 2;
+  }
+
+  // ── Reviewer critique ────────────────────────────────────────────────────
+  if (extras.critique) {
+    const c = extras.critique;
+    heading(ctx, "12", "Reviewer critique", footer);
+    kv(ctx, "Overall score", `${c.overall_score} / 10`, footer);
+    if (c.strengths?.length) {
+      kv(ctx, "Strengths", "", footer);
+      for (const x of c.strengths) bullet(ctx, x, footer);
+    }
+    if (c.concerns?.length) {
+      ctx.y += 1;
+      kv(ctx, "Concerns", "", footer);
+      for (const x of c.concerns) {
+        bullet(ctx, `${x.severity.toUpperCase()} - ${x.area}: ${x.issue} Suggestion: ${x.suggestion}`, footer);
+      }
+    }
+    if (c.missing_controls?.length) kv(ctx, "Missing controls", c.missing_controls.join("; "), footer);
+    if (c.statistical_notes) kv(ctx, "Statistical notes", c.statistical_notes, footer);
+    if (c.ethical_notes) kv(ctx, "Ethical notes", c.ethical_notes, footer);
+    ctx.y += 2;
+  }
+
   // ── References ───────────────────────────────────────────────────────────
   if (references.length) {
-    heading(ctx, "11", "References", footer);
+    heading(ctx, "13", "References", footer);
     references.forEach((r, i) => {
       const authors = (r.authors ?? []).slice(0, 3).join(", ") + ((r.authors?.length ?? 0) > 3 ? " et al." : "");
       const meta = [authors, r.venue, r.year].filter(Boolean).join(" - ");

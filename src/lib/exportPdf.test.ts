@@ -66,3 +66,39 @@ describe("exportPlanToPdf integrity", () => {
     expect(pdf).toContain("AUTOMATED CHECKS");
   });
 });
+
+describe("exportPlanToPdf footers and review sections", () => {
+  it("draws each page footer once, with the page number as 'n / total'", () => {
+    const pdf = capturePdf(() => exportPlanToPdf(plan, "h", 1));
+    const withTotal = pdf.match(/\(\d+ \/ \d+\) Tj/g) ?? [];
+    const pages = (pdf.match(/\/Type \/Page\b/g) ?? []).length;
+    expect(pages).toBeGreaterThanOrEqual(2);
+    expect(withTotal.length).toBe(pages);
+    // The footer title is drawn once per page (plus the title on the cover): the first pass used to draw it too.
+    expect((pdf.match(/\(Paper biosensor for CRP\) Tj/g) ?? []).length).toBe(pages + 1); // + the cover title
+  });
+
+  it("prints the literature check and the reviewer critique when the run has them", () => {
+    const pdf = capturePdf(() => exportPlanToPdf(plan, "h", 1, [], {
+      qc: { signal: "similar", rationale: "Related ELISA work exists.", references: [] },
+      critique: {
+        overall_score: 7, strengths: ["Clear controls"],
+        concerns: [{ severity: "medium", area: "Statistics", issue: "n is small", suggestion: "Add replicates" }],
+        missing_controls: ["Isotype control"], statistical_notes: "Use a mixed model",
+      },
+    }));
+    expect(pdf).toContain("Literature check");
+    expect(pdf).toContain("Similar work exists");
+    expect(pdf).toContain("Related ELISA work exists.");
+    expect(pdf).toContain("Reviewer critique");
+    expect(pdf).toContain("7 / 10");
+    expect(pdf).toContain("Add replicates");
+    expect(pdf).toContain("Isotype control");
+  });
+
+  it("has neither section when the run has no literature check or critique", () => {
+    const pdf = capturePdf(() => exportPlanToPdf(plan, "h", 1));
+    expect(pdf).not.toContain("Literature check");
+    expect(pdf).not.toContain("Reviewer critique");
+  });
+});

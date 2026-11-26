@@ -536,6 +536,8 @@ const RunPage = () => {
                     previousPlan={previousPlan}
                     previousVersion={prevVersion?.version}
                     references={run.qc?.references ?? []}
+                    qc={run.qc}
+                    critique={run.critique}
                     hypothesis={run.hypothesis}
                     version={run.version}
                     runId={run.id}

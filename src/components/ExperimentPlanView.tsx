@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import type { ExperimentPlan, LiteratureQC } from "@/lib/samples";
+import type { ExperimentPlan, LiteratureQC, PlanCritique } from "@/lib/samples";
 import { exportPlanToPdf } from "@/lib/exportPdf";
 import { budgetTotal, checkBudget, checkLabel, costLineItems, planCheckNotes, shownBudget, verifiedSource } from "@/lib/planIntegrity";
 import { SectionFeedback, type FeedbackSection } from "@/components/SectionFeedback";
@@ -197,6 +197,10 @@ interface PlanViewProps {
   previousVersion?: number;
   /** Literature-QC references the protocol cites as [N]; listed in the PDF. */
   references?: LiteratureQC["references"];
+  /** The run's literature check (verdict and rationale); printed in the PDF. */
+  qc?: LiteratureQC | null;
+  /** The run's reviewer critique; printed in the PDF. */
+  critique?: PlanCritique | null;
   /** Hypothesis text — needed for the PDF cover sheet. */
   hypothesis?: string;
   /** Version number for the PDF filename / cover sheet. */
@@ -239,7 +243,7 @@ function diffSections(a: ExperimentPlan, b: ExperimentPlan) {
 }
 
 export const ExperimentPlanView = ({
-  plan, previousPlan, previousVersion, references, hypothesis, version = 1, runId, canGiveFeedback = false, ownerUserId, appliedFeedback, onShare: onShareRun,
+  plan, previousPlan, previousVersion, references, qc, critique, hypothesis, version = 1, runId, canGiveFeedback = false, ownerUserId, appliedFeedback, onShare: onShareRun,
 }: PlanViewProps) => {
   const materialsTotal = useMemo(
     () => plan.materials.reduce((s, m) => s + (m.total_cost_usd ?? 0), 0),
@@ -324,7 +328,7 @@ export const ExperimentPlanView = ({
 
   const onExportPdf = () => {
     try {
-      exportPlanToPdf(plan, hypothesis ?? plan.hypothesis_restated, version, references ?? []);
+      exportPlanToPdf(plan, hypothesis ?? plan.hypothesis_restated, version, references ?? [], { qc, critique });
       toast.success("PDF downloaded");
     } catch (err) {
       console.error(err);
