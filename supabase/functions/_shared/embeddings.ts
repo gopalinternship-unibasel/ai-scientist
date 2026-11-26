@@ -1,6 +1,6 @@
 // Shared embedding helper.
 //
-// History: the original AI gateway dropped its /v1/embeddings endpoint in
+// History: the original hosted AI gateway dropped its /v1/embeddings endpoint in
 // 2026-04, so this helper was switched off (it returned null and the
 // feedback loop ran in degraded mode). Embeddings now go through any
 // OpenAI-compatible /v1/embeddings endpoint configured in aiProvider.ts —

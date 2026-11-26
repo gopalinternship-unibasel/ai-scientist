@@ -23,15 +23,15 @@ or mitigation within **30 days** for high/critical issues.
 
 In scope:
 
-- The web app at [ai-scientist.example](https://ai-scientist.example)
+- The live demo at [gopalinternship-unibasel.github.io/ai-scientist](https://gopalinternship-unibasel.github.io/ai-scientist/)
 - The edge functions under `supabase/functions/`
 - The database schema and RLS policies under `supabase/migrations/`
 - Authentication and session handling
 
 Out of scope:
 
-- Vulnerabilities in third-party services (Supabase, the
-  the original AI gateway, Semantic Scholar, OpenAlex, PubMed) — please report
+- Vulnerabilities in third-party services (Supabase, Cloudflare Workers AI or
+  another AI provider, Semantic Scholar, OpenAlex, PubMed) — please report
   to the respective vendor.
 - Denial-of-service via expensive hypotheses (rate limits exist; if you
   find a way around them, that **is** in scope).
@@ -41,8 +41,10 @@ Out of scope:
 
 If you're running your own deployment:
 
-- Keep `.env` out of version control (already in `.gitignore`).
-- Rotate the original AI gateway key on suspected compromise.
+- Keep real keys out of version control: the tracked `.env` holds placeholders
+  only; put real values in `.env.local` or `.env.development.local` and in
+  `supabase/functions/.env` (all gitignored).
+- Rotate the AI provider key (`AI_API_KEY`) on suspected compromise.
 - Confirm RLS is enabled on every table after any migration.
 - Enable HIBP-checked passwords in your Supabase Auth settings.
 - Set a sensible `share_token` rotation policy if you serve sensitive

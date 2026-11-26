@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/security/advisories
     about: Please report security issues privately. See SECURITY.md.
   - name: Live app
-    url: https://ai-scientist.example
+    url: https://gopalinternship-unibasel.github.io/ai-scientist/
     about: Try the published app.

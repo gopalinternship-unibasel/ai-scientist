@@ -229,8 +229,8 @@ async function realPlan(
   try {
     const { res } = await callAIWithFallback({
       apiKey,
-      // EVAL_PLAN chain: pinned to gemini-3-flash-preview on the the original platform
-      // gateway for cost (the typical first hop of the production chain).
+      // EVAL_PLAN chain (AI_MODEL_EVAL_PLAN): can be pinned to a cheaper model
+      // for cost, ideally the first hop of the production chain.
       models: modelChain("EVAL_PLAN"),
       label: "eval-plan",
       retries: 1,
@@ -276,7 +276,7 @@ async function judge(hypothesis: string, plan: string, apiKey: string): Promise<
   try {
     const { res } = await callAIWithFallback({
       apiKey,
-      // JUDGE chain (gpt-5 on the original AI gateway): a different model family
+      // JUDGE chain (AI_MODEL_JUDGE): ideally a different model family
       // from the planner so judge errors are uncorrelated with planner
       // errors — tighter eval CIs.
       models: modelChain("JUDGE"),

@@ -5,17 +5,15 @@
 //   - { ok: true }                       → continue to plan generation
 //   - { ok: false, reason, suggestion }  → bail with a 400 to the client
 //
-// We use the cheapest model in the chain (gemini-flash-lite via FAST_MODELS).
+// It uses the GATE chain (AI_MODEL_GATE); give it a small, fast model.
 // Fail-open: if the gateway is down or the model errors, we let the request
 // through rather than block legitimate users.
 
 import { callAIWithFallback } from "./ai-fallback.ts";
 import { extractToolArgs, modelChain } from "./aiProvider.ts";
 
-// Primary: cheapest classifier. On the original AI gateway the chain is
-// gemini-3-flash-preview → gpt-5-nano → gemini-2.5-flash-lite (cross-family
-// so jailbreaks that exploit one family get a second-opinion catch); locally
-// it is AI_MODEL_GATE. Keep a tight per-model budget so a stalled provider
+// Primary: cheapest classifier, the AI_MODEL_GATE chain (a cross-family
+// chain lets a second model catch jailbreaks that exploit one family). Keep a tight per-model budget so a stalled provider
 // can't burn 45s before we fall back open (AI_MIN_TIMEOUT_MS raises it for
 // slow local models).
 const GATE_MODELS = modelChain("GATE");

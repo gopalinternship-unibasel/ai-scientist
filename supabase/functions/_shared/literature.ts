@@ -136,7 +136,9 @@ async function searchOpenAlex(q: string, timeoutMs = DEFAULT_TIMEOUT): Promise<L
   url.searchParams.set("filter", `title_and_abstract.search:${q}`);
   url.searchParams.set("per-page", "8");
   url.searchParams.set("sort", "relevance_score:desc");
-  url.searchParams.set("mailto", "ai-scientist@example.com");
+  // Optional contact address sent to OpenAlex as `mailto` (OPENALEX_MAILTO).
+  const mailto = Deno.env.get("OPENALEX_MAILTO")?.trim();
+  if (mailto) url.searchParams.set("mailto", mailto);
   const res = await fetch(url.toString(), {
     headers: { "User-Agent": UA },
     signal: AbortSignal.timeout(timeoutMs),

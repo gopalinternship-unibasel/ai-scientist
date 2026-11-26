@@ -28,15 +28,14 @@ bun run test         # frontend + lib (Vitest). Not `bun test`: Bun's own runner
 deno test --allow-net --allow-env --allow-read --no-lock supabase/functions/_shared/ supabase/functions/run-experiment/
 ```
 
-The hosted Supabase backend this project was built on
-(`ai-scientist.example`) no longer exists, and the committed `.env`
-still points at it. To run the app, use the local stack: see
-[`RUNNING.md`](./RUNNING.md) (`scripts/start-local.ps1` starts Supabase, the
-edge functions and the dev server on http://localhost:5180).
+The tracked `.env` holds placeholders only. To run the whole system on one PC,
+use the local stack: see [`RUNNING.md`](./RUNNING.md) (`scripts/start-local.ps1`
+starts Supabase, the edge functions and the dev server on
+http://localhost:5180). The live demo is described in RUNNING.md, section 11.
 
 ## Project layout
 
-See [`README.md`](./README.md#project-structure) for the full tour. In
+See [`README.md`](./README.md#-project-structure) for the full tour. In
 short:
 
 - `src/` — React 18 + Vite + Tailwind frontend
@@ -103,8 +102,10 @@ Before opening a PR, make sure:
 
 ## Releasing
 
-The published app at [ai-scientist.example](https://ai-scientist.example)
-deploys automatically from `main` via the original platform's GitHub sync. Edge functions
-deploy on push. There is no manual release step.
+The live demo at
+[gopalinternship-unibasel.github.io/ai-scientist](https://gopalinternship-unibasel.github.io/ai-scientist/)
+is built and published from `main` by `.github/workflows/pages.yml` on every
+push. The edge functions are deployed separately with the Supabase CLI
+(`supabase functions deploy --use-api`; see RUNNING.md, section 11).
 
 Thanks for contributing!

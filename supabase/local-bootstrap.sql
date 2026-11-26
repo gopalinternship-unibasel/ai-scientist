@@ -7,7 +7,7 @@
 -- Why: migration 20260425210859 (and later 20260426065836) run
 --   ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY
 --   CREATE POLICY ... ON realtime.messages
--- as the `postgres` role. On the hosted Supabase project `postgres`
+-- as the `postgres` role. On the original hosted project `postgres`
 -- could manage realtime.messages; in the local Supabase image the table is
 -- owned by supabase_realtime_admin and `postgres` is not a member, so the
 -- migration failed with "must be owner of table messages (SQLSTATE 42501)".

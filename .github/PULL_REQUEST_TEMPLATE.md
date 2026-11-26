@@ -18,7 +18,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `bun test` passes
+- [ ] `bun run test` passes
 - [ ] `deno test` passes for any edge function changes
 - [ ] New shared logic has tests
 - [ ] No new ESLint warnings

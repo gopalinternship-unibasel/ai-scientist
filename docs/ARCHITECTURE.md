@@ -1,8 +1,8 @@
 # Architecture
 
 A deep technical walk-through of how **AI Scientist** turns a one-sentence
-hypothesis into a fully-costed, peer-reviewed experiment plan: in about 60–90
-seconds on the hosted Gemini / GPT-5 models it was built for; with the local
+hypothesis into a fully-costed, peer-reviewed experiment plan: in about a
+minute on the hosted demo (Cloudflare Workers AI); with the local
 CPU-only model of the self-hosted setup a run takes tens of minutes (see
 [RUNNING.md](../RUNNING.md), "Known limits").
 
@@ -46,7 +46,7 @@ graph TB
   end
 
   subgraph External["External services"]
-    AI[the original AI gateway<br/>Gemini / GPT-5]
+    AI[OpenAI-compatible AI provider<br/>Cloudflare Workers AI or Ollama]
     S2[Semantic Scholar]
     OA[OpenAlex]
     PM[PubMed]
@@ -254,13 +254,11 @@ punctuation stripped, common stop-words removed).
 
 ```mermaid
 flowchart LR
-  CALL[callAIWithFallback] --> M1[Gemini 2.5 Pro / Flash]
-  M1 -- 5xx / 429 / timeout --> M2[GPT-5-mini]
-  M2 -- 5xx / 429 / timeout --> M3[Gemini 2.5 Flash-Lite]
-  M3 -- still failing --> ERR[surface error]
+  CALL[callAIWithFallback] --> M1[first model of the role's chain]
+  M1 -- 5xx / 429 / timeout --> M2[next model in AI_MODEL_ROLE]
+  M2 -- still failing --> ERR[surface error]
   M1 --> OK
-  M2 --> OK
-  M3 --> OK[parsed JSON / text]
+  M2 --> OK[parsed JSON / text]
 ```
 
 Implemented in `_shared/ai-fallback.ts` + `_shared/fetch-with-retry.ts`.
@@ -270,20 +268,25 @@ is raised to at least `AI_MIN_TIMEOUT_MS`, which the self-hosted setup sets to
 2 hours because a CPU-only local model, and the queue in front of a shared
 one, need that long (a call that runs out of time fails the run as `TIMEOUT`):
 
-| Stage | Model preference | Timeout (hosted) |
+| Stage | Chain (setting) | Timeout (hosted) |
 |---|---|---|
-| Hypothesis gate | flash / flash-lite | 6 s |
-| Novelty classification | flash | 20 s |
-| Plan generation (streaming) | gemini-2.5-pro → gpt-5-mini → flash | 90 s |
-| Critique | gpt-5-mini → gemini-2.5-pro | 20 s |
-| House-rule distillation | gpt-5-mini | 60 s |
+| Hypothesis gate | `AI_MODEL_GATE` | 6 s |
+| Novelty classification | `AI_MODEL_FAST` | 20 s |
+| Plan generation (streaming) | `AI_MODEL_PLAN` | 90 s |
+| Critique | `AI_MODEL_REASONING` | 20 s |
+| House-rule distillation | `AI_MODEL_DISTILL` | 60 s |
+
+A role without its own setting uses `AI_MODEL`, and without that the local
+default `qwen2.5:7b`. The hosted demo sets `AI_MODEL=@cf/google/gemma-4-26b-a4b-it`
+and gives the plan `@cf/zai-org/glm-4.7-flash` as its fallback.
 
 **Why streaming for plan?** A full plan JSON is 6–12 KB. Streaming lets us
 render the SSE progress UI and catch oversize payloads early.
 
 **Why two independent calls (plan + critique)?** A model asked to grade its
-own work will rubber-stamp it. The critique uses a *different model family*
-when possible, with no access to the planner's chain-of-thought.
+own work will rubber-stamp it. The critique is a separate call with no access
+to the planner's chain-of-thought; `AI_MODEL_REASONING` can point it at a
+different model family.
 
 ---
 
@@ -410,8 +413,8 @@ to polling for everyone else. See `src/pages/RunPage.tsx`.
 
 A stall watchdog flips a UI warning if `updated_at` hasn't moved in 150 s
 (`STALL_THRESHOLD_MS` in `RunPage.tsx`; the pipeline bumps it every 20 s) —
-edge functions occasionally exceed their wall-clock budget on Gemini 5xx
-storms.
+edge functions occasionally exceed their wall-clock budget when the AI
+provider keeps answering with 5xx errors.
 
 ---
 

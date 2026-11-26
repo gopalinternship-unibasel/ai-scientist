@@ -101,7 +101,7 @@ serve(async (req) => {
 
         const { res: aiRes } = await callAIWithFallback({
           apiKey: AI_API_KEY,
-          // DISTILL chain (gpt-5-mini on the original AI gateway): rule quality
+          // DISTILL chain (AI_MODEL_DISTILL): rule quality
           // compounds across every future plan in this domain, so reasoning
           // matters more than cost. Low volume (cron job).
           models: modelChain("DISTILL"),

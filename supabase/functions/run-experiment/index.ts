@@ -165,14 +165,13 @@ async function critiquePlan(
 
   const { res: aiRes } = await callAIWithFallback({
     apiKey,
-    // Critic uses REASONING_MODELS (gpt-5-mini primary). Reviewer-style
+    // Critic uses the REASONING chain (AI_MODEL_REASONING). Reviewer-style
     // critique benefits from sharper reasoning; latency is fine because the
     // critic runs after the streamed plan is already on screen.
     //
-    // Tight per-attempt budget (20s) + 0 retries on the primary so a slow
-    // gpt-5-mini falls through to gemini-flash within ~20s instead of
-    // burning 70s before the fallback ever runs. Production logs showed
-    // gpt-5-mini routinely timing out at 35s on the published site.
+    // Tight per-attempt budget (20s) + 0 retries on the primary, so a slow
+    // first model falls through to the next one in the chain within ~20s
+    // instead of burning 70s before the fallback ever runs.
     models: REASONING_MODELS,
     label: "critique",
     retries: 0,
@@ -308,7 +307,7 @@ serve(async (req) => {
   const SERVICE_KEY = serviceKey();
   const ANON_KEY = publicKey();
   const runCaps = resolveRunCaps(Deno.env.toObject());
-  // AI provider key (AI_API_KEY, or the legacy HOSTED_API_KEY). Local
+  // AI provider key (AI_API_KEY). Local
   // Ollama needs no real key; see _shared/aiProvider.ts.
   const AI_API_KEY = aiApiKey();
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);

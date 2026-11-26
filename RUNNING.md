@@ -1,8 +1,9 @@
 # Running AI Scientist locally
 
-The hosted backend this app was built on (Supabase project
-`hdutcpduikzrrlisbker`) no longer exists, so the live site is gone. This
-guide runs the whole system on one Windows PC instead:
+The hosted backend this app was first built on (Supabase project
+`hdutcpduikzrrlisbker`) no longer exists. This guide runs the whole system on
+one Windows PC; section 11 describes the live deployment at
+https://gopalinternship-unibasel.github.io/ai-scientist/. Locally it runs:
 
 - a local Supabase stack in Docker (Postgres with the 20 original
   migrations plus three new ones, Auth, Realtime, REST, the edge-function
@@ -73,8 +74,7 @@ That is all. The first `start-local.ps1` run also:
   (gitignored; the edge-function settings, local Ollama by default),
 - applies the migrations,
 - writes `.env.development.local` (gitignored) so the dev server talks to
-  the local stack instead of the dead hosted project in the committed
-  `.env`,
+  the local stack (the committed `.env` holds placeholders only),
 - creates two test accounts and writes them to `.local-test-user.json`
   (gitignored),
 - creates the Ollama model `qwen2.5-7b-4threads` (when `qwen2.5:7b` is
@@ -132,11 +132,7 @@ token in the browser and are claimed into your account when you sign in), or
 create a new account on the "Create account" tab (no email confirmation is
 needed locally).
 
-There is no "Continue with Google" button locally. It goes through the original platform
-Cloud's OAuth broker (`/~oauth/initiate` on the site's own origin), which
-exists only on a originally hosted site; self-hosted it opened the app's 404
-page. A build for the original hosting shows it again with
-`VITE_HOSTED_OAUTH=true`.
+Sign-in is by email and password; there is no "Continue with Google" button.
 
 **Generate a plan.** On the home page type a hypothesis or click one of the
 four sample buttons. You land on the run page, which shows each stage as it
@@ -287,26 +283,25 @@ powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 -RestartFunctio
 | Setting | Meaning |
 |---|---|
 | `AI_BASE_URL` | OpenAI-compatible base URL. Local default `http://host.docker.internal:11434/v1` (Ollama as seen from the edge-runtime container). |
-| `AI_API_KEY` | Bearer key (`HOSTED_API_KEY` is still accepted). Ollama ignores it. |
+| `AI_API_KEY` | Bearer key. Ollama ignores it. |
 | `AI_MODEL` | Model for every role. `AI_MODEL_PLAN`, `_FAST`, `_REASONING`, `_GATE`, `_DOMAIN`, `_DISTILL`, `_EVAL_PLAN`, `_JUDGE` override one role, as a comma-separated fallback chain. |
 | `AI_STRUCTURED_OUTPUT` | `json_schema` for Ollama (grammar-constrained JSON), `tools` for providers that honour forced tool calls, `tools_required` for providers that accept `tool_choice` none, auto or required but not a named function (only the wanted tool is sent, with `required`). |
 | `AI_MAX_TOKENS_PARAM` | `max_tokens`, `max_completion_tokens` (OpenAI gpt-5 / o-series) or `none`. |
 | `AI_MAX_TOKENS_CAP` | Upper bound on every output budget (3072 locally). Prompt + output must fit the model's context window: 8192 tokens for the local `qwen2.5-7b-4threads`. |
-| `AI_COMPACT_OUTPUT` | `true` for small local models: lists capped at 5 items and text fields at 400 characters (both enforced by Ollama's JSON grammar, so a model stuck in a loop has to close the field), short answers requested, long prompt inputs (previous plan, plan under review) cut short. Set `false` for hosted models. |
+| `AI_COMPACT_OUTPUT` | `true` for small local models: lists capped at 5 items and text fields at 400 characters (both enforced by Ollama's JSON grammar, so a model stuck in a loop has to close the field), short answers requested, long prompt inputs (previous plan, plan under review) cut short. Usually `false` for hosted models; the live demo keeps it `true` so that a plan fits the 150-second limit (section 11). |
 | `AI_MIN_TIMEOUT_MS` | Floor for every per-call timeout, including the time a call waits in the Ollama queue (2 hours locally since 10 Nov 2026, `0` for hosted). A call that runs out of it fails the run as `TIMEOUT` (Retry). An existing `supabase\functions\.env` keeps its old value: edit it and run `start-local.ps1 -RestartFunctions`. |
 | `AI_EMBED_MODEL` | Embedding model (`nomic-embed-text` locally, natively 768-d). Empty switches embeddings off. |
-| `AI_EMBED_BASE_URL`, `AI_EMBED_API_KEY` | Separate embeddings endpoint (for chat providers without one, for example the Hugging Face router or the original AI gateway). |
+| `AI_EMBED_BASE_URL`, `AI_EMBED_API_KEY` | Separate embeddings endpoint (for chat providers without one, for example the Hugging Face router). |
 | `AI_EMBED_DIMENSIONS` | `true` to request 768-d vectors from OpenAI / Gemini embedding models. |
 | `FEEDBACK_MIN_SIMILARITY` | Cosine floor for retrieving past corrections (0.7 for nomic-embed-text). The lessons tooltip shows that cosine; the rating-weighted ranking value is stored separately (`applied_feedback[].score`). |
 | `LIT_EMBED_MARGIN`, `LIT_EMBED_MIN_SIMILARITY` | Related-work filter (defaults 0.15 and 0.66, measured for nomic-embed-text): a literature candidate is kept when its embedding is within the margin of the best candidate and above the floor. Another embedding model needs its own values. |
 | `AI_MODEL_FAST`, `AI_MODEL_GATE` | Commented out in the template: `qwen2.5-3b-4threads` for the short calls only (gate, novelty classifier) while the 7B model writes the plan. Faster, but two models are then loaded (about 8 GB instead of 6) and the 3B classifier is the one that called an opposing paper an "exact match". |
 | `PLAN_REPAIR_ATTEMPTS` | `1` (default): a plan with a high-severity finding (a refinement or budget limit not met, materials that do not fit, a changed dose, a missing readout) is generated once more; `0` turns that off (saves one plan's model time). |
 
-Ready-made blocks in `supabase\functions\.env.example`: OpenAI, Google Gemini
-(OpenAI-compatible endpoint), Hugging Face router, and the original
-AI gateway (restores the original Gemini / GPT-5 per-role routing when no
-`AI_MODEL` is set). The embedding column is `vector(768)`, so any embedding
-model must return 768 dimensions.
+Ready-made blocks in `supabase\functions\.env.example`: Cloudflare Workers AI
+(as on the live demo), OpenAI, Google Gemini (OpenAI-compatible endpoint) and
+the Hugging Face router; section 11 explains the live values. The embedding column is
+`vector(768)`, so any embedding model must return 768 dimensions.
 
 ### Choosing the local model
 
@@ -417,9 +412,9 @@ which still points at the deleted hosted project.
   novelty, plan, critique) took 31 minutes with an almost empty queue (run
   02d13270: gate 1 min, literature and novelty 3 min, plan 13 min, critique
   15 min) and 2 hours while other projects kept the model busy (run
-  c1314d1a). The README's "60-90 seconds" was measured on
-  the hosted Gemini / GPT-5 models; switching `supabase\functions\.env` to a
-  hosted provider brings that back. The pipeline itself has no deadline: the
+  c1314d1a). The README's "about a minute" is the hosted demo on
+  Cloudflare Workers AI (45 to 55 seconds measured on 17 Nov 2026, section 11);
+  a hosted provider in `supabase\functions\.env` gives similar times. The pipeline itself has no deadline: the
   stall-cleanup job only fails a run after 20 minutes without a heartbeat,
   and the function sends one every 20 seconds.
   Later on 9 Nov 2026 (QA round-2 fixes, CPU load 94%, other projects
@@ -589,20 +584,16 @@ which still points at the deleted hosted project.
   the component tests fail with "localStorage is not defined"); use
   `bun run test`, as `.github/workflows/ci.yml` now does.
 
-## 10. What only the repository owner can do
+## 10. Optional keys
 
-- Provide a hosted API key (OpenAI, Gemini, Hugging Face or Cloudflare) if he
-  wants plans in about a minute instead of hours; put it only in the
-  gitignored `supabase\functions\.env`.
+- To use a hosted model locally, put its key (for example Cloudflare Workers
+  AI, OpenAI, Gemini or Hugging Face) only in the gitignored
+  `supabase\functions\.env`; plans then take about a minute instead of hours.
 - Request a free Semantic Scholar API key
   (https://www.semanticscholar.org/product/api) and put it in
   `SEMANTIC_SCHOLAR_API_KEY` in `supabase\functions\.env`. Without one the
   shared anonymous pool answered HTTP 429 to every request on 9 Nov 2026, so
   literature QC ran on OpenAlex and PubMed only.
-- Decide whether to keep the self-hosted changes on a branch or merge them,
-  and push (nothing has been pushed).
-- The original hosted project and the live site `ai-scientist.example`
-  are gone; bringing them back needs the original account.
 
 - **Left open after QA round 4 (11 Nov 2026), all minor.**
   - A catalog number that the model writes into a material's *name or notes*
@@ -668,14 +659,13 @@ never go into a file in this repository.
 | `AI_EMBED_DIMENSIONS` | Function secrets, optional | `true` asks the provider for 768-dimensional vectors; a whole number asks for that many. The database column is `vector(768)`, so any other number needs a migration of `plan_feedback.embedding` and the two match functions first. Vectors of the wrong size are rejected. |
 | `LIT_EMBED_MIN_SIMILARITY` (default 0.66), `LIT_EMBED_MARGIN` (0.15), `FEEDBACK_MIN_SIMILARITY` (0.55), `EXACT_EMBED_MIN` (0.78) | Function secrets, optional | Similarity thresholds, numbers between 0 and 1. The first, second and fourth default were measured for the local embedding model (nomic-embed-text), the feedback floor of 0.55 dates from Google's text-embedding-004; set them again when the model changes. A lower `LIT_EMBED_MIN_SIMILARITY` (about 0.5) keeps the related-work filter from dropping every paper while the values are not calibrated. |
 | `PLAN_REPAIR_ATTEMPTS` | Function secrets | `0`: no second plan attempt. Measured on 17 Nov 2026 with the values above: a run takes about 45 to 55 seconds without it and about 100 seconds with one second attempt, which leaves too little margin under 150 seconds (in that test the critique was not stored). |
-| `RUN_LIMIT_GLOBAL_PER_DAY`, `RUN_LIMIT_ANON_PER_DAY`, `RUN_LIMIT_USER_PER_DAY` | Function secrets | Daily caps on new AI runs: over all visitors, per visitor address without sign-in, per signed-in user. Start values 20, 3 and 6: a run costs roughly 150 to 200 Cloudflare neurons, and the 10,000 a day are shared with the LifeOps demo. A cap that is not set does not apply; when none is set the local rule (100 runs per hour per user or address) stays. The check counts and then inserts, without a lock, so several requests that arrive in the same instant can overshoot a cap by a few runs. Only runs that call the AI count: a cached plan is replayed free and is not counted; a refinement counts. A refused run gets HTTP 429 with a plain message. |
+| `RUN_LIMIT_GLOBAL_PER_DAY`, `RUN_LIMIT_ANON_PER_DAY`, `RUN_LIMIT_USER_PER_DAY` | Function secrets | Daily caps on new AI runs: over all visitors, per visitor address without sign-in, per signed-in user. Start values 20, 3 and 6: a run costs roughly 150 to 200 Cloudflare neurons, and the 10,000 a day are shared with anything else on the same Cloudflare account. A cap that is not set does not apply; when none is set the local rule (100 runs per hour per user or address) stays. The check counts and then inserts, without a lock, so several requests that arrive in the same instant can overshoot a cap by a few runs. Only runs that call the AI count: a cached plan is replayed free and is not counted; a refinement counts. A refused run gets HTTP 429 with a plain message. |
 | `SEMANTIC_SCHOLAR_API_KEY` | Function secrets, optional | As in section 10. |
 | `LOG_FORWARDING_HEADERS` | Function secrets, optional | `true` logs the forwarding headers of the first request each worker sees, to find out which one carries the visitor address. The line holds that address, which is personal data: set it for one check and remove it again (`supabase secrets unset LOG_FORWARDING_HEADERS`). |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID` | GitHub repository variables | Public values of the Supabase project. The publishable key ships in the browser bundle by design. Variables win over `.env` in the build. |
 | `VITE_BASE_PATH` | Build setting (`pages.yml` sets `/ai-scientist/`) | Base path of the site. Unset: `/`. In Git Bash set `MSYS_NO_PATHCONV=1` before a local build with it, or the value is turned into a Windows path. |
 | `VITE_HOSTED_DEMO` | Build setting (`pages.yml` sets `true`) | Shows one line on the start page: a hosted demo with a daily limit, and the hypothesis goes to a hosted AI provider. Unset locally: no line. |
 | `SMOKE_HYPOTHESIS` | GitHub repository variable, optional | Exact text of one hypothesis that a real run has already planned. The weekly step of the smoke check replays it from the cache. |
-| `VITE_HOSTED_OAUTH` | Not set | The Google button needs the original hosting. |
 
 The tracked `.env` holds placeholders. Real values come from
 `.env.development.local` (local stack, written by `start-local.ps1`) or from
@@ -685,7 +675,7 @@ the GitHub variables (hosted build). Never commit a real key.
 
 Marked **owner** where only the repository owner can do it.
 
-1. Code and workflows are in the repository (this branch). Run the checks in section 7.
+1. Code and workflows are on `main`. Run the checks in section 7.
 2. **Owner:** create the AI provider key and keep it out of chat and files.
 3. **Owner:** create the Supabase project (name `ai-scientist`, region Zurich) with a database password only the owner knows. Note the project ref.
 4. **Owner:** in this folder run `supabase link --project-ref <ref>`, then `supabase db push --remote --dry-run` (23 migrations expected), then `supabase db push --remote`. Do not use `--include-seed` or `--include-roles`. The CLI skips migrations while `supabase/config.toml` says `[db.migrations] enabled = false` (the local stack applies them itself); set `SUPABASE_DB_MIGRATIONS_ENABLED=true` in the shell for this command. Migration `20260425210859` turns row-level security on for `realtime.messages` only where it is off, because a hosted project owns that table and has it on already (the plain statement was refused there with "must be owner of table messages"). All 23 migrations applied to a new project on 14 Nov 2026.
@@ -694,7 +684,7 @@ Marked **owner** where only the repository owner can do it.
 7. `supabase functions deploy --use-api` deploys all five functions with `verify_jwt = false` from `supabase/config.toml` (each checks its caller in code). Check `supabase functions list`. Never run `supabase config push` with this file: it holds local URLs.
 8. **Owner (or with the owner's go-ahead in the browser):** Authentication, URL Configuration: Site URL `https://gopalinternship-unibasel.github.io/ai-scientist/`, redirect URL `https://gopalinternship-unibasel.github.io/ai-scientist/**`. Authentication, Sign In / Providers, Email: turn "Confirm email" off.
 9. Set the three `VITE_SUPABASE_*` repository variables (`gh variable set ...`, without echoing the key) and switch Pages to "GitHub Actions" (repository Settings, Pages).
-10. **Owner:** merge to `main`. `pages.yml` runs on the push; while the variables are missing it only prints a notice and publishes nothing.
+10. Push to `main`: `pages.yml` runs on every push; while the variables are missing it only prints a notice and publishes nothing.
 11. Switch the "Claim first admin" door off on the hosted project: run `supabase/hosted/lock_first_admin.sql` once (`supabase db query --remote -f supabase/hosted/lock_first_admin.sql`). Locally the first signed-in account that asks becomes admin; on a public site that would let any visitor take the role before the owner does. Done on the hosted project on 17 Nov 2026: the button now answers "Could not claim admin role". **Owner:** to use `/ai-scientist/admin`, sign up on the site and then grant your account the role with the statement at the end of that file. The site works without an admin; the role is only needed for the moderation and evaluation pages.
 12. Make one real run. Check: status done in under 150 seconds; `qc.related_filter.method` is `embedding` (if it says words only, the provider did not return vectors of the right size); the function logs show no wall-clock or CPU shutdown. To see which header carries the visitor address, set `LOG_FORWARDING_HEADERS=true` for this one run, read the log line `forwarding_headers`, and unset it again.
 13. Run `smoke.yml` by hand (Actions, Run workflow) and check the deep link, share link, refinement, PDF export and sign-in in the browser. Optionally set `SMOKE_HYPOTHESIS` to the text of step 12.

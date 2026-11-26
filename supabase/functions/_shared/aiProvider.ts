@@ -1,16 +1,12 @@
 // Provider configuration for every LLM and embedding call.
 //
-// The original build hard-coded the original AI gateway
-// (https://ai-gateway.example/v1) and HOSTED_API_KEY. That gateway key
-// belonged to the hosted Supabase project, which no longer exists, so all
-// calls now go to an OpenAI-compatible endpoint picked by environment
+// Every call goes to an OpenAI-compatible endpoint picked by environment
 // variables. Any OpenAI-compatible provider works: local Ollama (the local
-// default), OpenAI, the Hugging Face router, Google Gemini's OpenAI endpoint,
-// or the original gateway.
+// default), Cloudflare Workers AI (the hosted demo), OpenAI, the Hugging Face
+// router or Google Gemini's OpenAI endpoint.
 //
 //   AI_BASE_URL            chat base URL, e.g. http://host.docker.internal:11434/v1
-//   AI_API_KEY             bearer token (falls back to HOSTED_API_KEY; local
-//                          Ollama accepts any value)
+//   AI_API_KEY             bearer token (local Ollama accepts any value)
 //   AI_MODEL               default chat model for every role
 //   AI_MODEL_<ROLE>        comma-separated model chain for one role, tried in
 //                          order (fallback chain). Roles: PLAN, FAST, REASONING,
@@ -37,8 +33,9 @@
 //                          model is asked for short text fields, and long
 //                          prompt inputs (previous plan, plan under review)
 //                          are cut short (fewer prompt tokens for a CPU to
-//                          process, and room for the answer). Leave unset for
-//                          hosted models.
+//                          process, and room for the answer). Usually unset for
+//                          hosted models; the live demo sets it so that a
+//                          plan fits the 150 s limit.
 //   AI_COMPACT_MAX_ITEMS   longest list in compact mode (default 5, allowed 3 to 20).
 //                          A hosted model that is fast enough can be given more
 //                          room, e.g. 8: with 5 a plan often lists fewer
@@ -62,9 +59,6 @@
 //                          about 1.2 s instead of 3 to 6 s for a short answer;
 //                          `reasoning_effort` did not shorten it there). A key
 //                          the request already has is not overwritten.
-//
-// When AI_BASE_URL points at the original AI gateway and no AI_MODEL* override is
-// set, the original per-role Gemini/GPT-5 chains are used unchanged.
 
 export type AIRole =
   | "PLAN" | "FAST" | "REASONING" | "GATE" | "DOMAIN" | "DISTILL" | "EVAL_PLAN" | "JUDGE";
@@ -100,21 +94,7 @@ export interface AIConfig {
 type Env = Record<string, string | undefined>;
 
 export const DEFAULT_BASE_URL = "http://host.docker.internal:11434/v1";
-export const HOSTED_GATEWAY_URL = "https://ai-gateway.example/v1";
 export const DEFAULT_LOCAL_MODEL = "qwen2.5:7b";
-
-// The original per-role routing on the original AI gateway (kept verbatim so the
-// hosted setup is one env change away).
-export const HOSTED_CHAINS: Record<AIRole, string[]> = {
-  PLAN: ["google/gemini-3-flash-preview", "google/gemini-2.5-flash", "openai/gpt-5-mini"],
-  FAST: ["google/gemini-3-flash-preview", "openai/gpt-5-nano"],
-  REASONING: ["google/gemini-3-flash-preview", "openai/gpt-5-mini"],
-  GATE: ["google/gemini-3-flash-preview", "openai/gpt-5-nano", "google/gemini-2.5-flash-lite"],
-  DOMAIN: ["google/gemini-3-flash-preview"],
-  DISTILL: ["openai/gpt-5-mini"],
-  EVAL_PLAN: ["google/gemini-3-flash-preview"],
-  JUDGE: ["openai/gpt-5"],
-};
 
 const ROLES: AIRole[] = ["PLAN", "FAST", "REASONING", "GATE", "DOMAIN", "DISTILL", "EVAL_PLAN", "JUDGE"];
 
@@ -158,24 +138,21 @@ export function parseExtraBody(v: string | undefined): Record<string, unknown> |
 /** Pure resolver — takes an env map so it can be unit-tested. */
 export function resolveAIConfig(env: Env): AIConfig {
   const baseUrl = (clean(env.AI_BASE_URL) ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const isHosted = baseUrl.startsWith(HOSTED_GATEWAY_URL);
-  const apiKey = clean(env.AI_API_KEY) ?? clean(env.HOSTED_API_KEY) ?? (isLocalUrl(baseUrl) ? "ollama" : null);
+  const apiKey = clean(env.AI_API_KEY) ?? (isLocalUrl(baseUrl) ? "ollama" : null);
 
   const defaultModel = clean(env.AI_MODEL);
   const chains = {} as Record<AIRole, string[]>;
   for (const role of ROLES) {
     chains[role] = splitChain(env[`AI_MODEL_${role}`])
       ?? (defaultModel ? [defaultModel] : null)
-      ?? (isHosted ? HOSTED_CHAINS[role] : [DEFAULT_LOCAL_MODEL]);
+      ?? [DEFAULT_LOCAL_MODEL];
   }
 
   const mode = clean(env.AI_STRUCTURED_OUTPUT)?.toLowerCase();
   const structuredMode: StructuredMode = mode === "json_schema" || mode === "tools_required" ? mode : "tools";
 
   const mtp = clean(env.AI_MAX_TOKENS_PARAM)?.toLowerCase();
-  const maxTokensParam: MaxTokensParam = mtp === "none" || mtp === "max_completion_tokens"
-    ? mtp
-    : isHosted ? "none" : "max_tokens";
+  const maxTokensParam: MaxTokensParam = mtp === "none" || mtp === "max_completion_tokens" ? mtp : "max_tokens";
 
   const minTimeout = Number(clean(env.AI_MIN_TIMEOUT_MS) ?? "0");
   const cap = Number(clean(env.AI_MAX_TOKENS_CAP) ?? "0");

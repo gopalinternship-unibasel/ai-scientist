@@ -22,8 +22,8 @@ safety/feasibility checks, and a structured AI critique.**
 
 > **Live demo:** <https://gopalinternship-unibasel.github.io/ai-scientist/> (GitHub Pages frontend, a
 > Supabase cloud project for the database, sign-in and edge functions, and Cloudflare Workers AI on
-> its free daily allowance). New plans are limited per day; a plan takes about a minute. The
-> original originally hosted demo (`ai-scientist.example`) no longer exists.
+> its free daily allowance). New plans are limited (20 in any 24 hours in total, 3 per address
+> without an account, 6 per signed-in user); a plan takes about a minute.
 > [`RUNNING.md`](./RUNNING.md) runs the whole system on one PC; its section 11, "Live deployment",
 > describes the hosted setup.
 
@@ -36,7 +36,7 @@ You type a hypothesis like:
 > *"CRISPR-Cas9 knockout of sox2 in axolotl limb blastema cells will reduce
 > regeneration rate by ≥50% compared to wild-type controls over 28 days."*
 
-…and the system streams back, in **~60–90 seconds** on the hosted models
+…and the system streams back, in **about a minute** on the hosted demo's model
 (a CPU-only local model takes far longer; see [`RUNNING.md`](./RUNNING.md)):
 
 | Stage | Output |
@@ -58,7 +58,7 @@ outside the LLM**, before and after the plan is generated:
 
 | Guard | Where | Catches |
 |---|---|---|
-| **Hypothesis gate** | `_shared/hypothesisGate.ts` | Vague goals (`"improve cancer treatment"`), non-scientific input (`"my cat likes tuna"`), instructions to the AI, gibberish. Runs as the first step of the run: the run fails with a `VALIDATION` error and a suggested rewrite. |
+| **Hypothesis gate** | `_shared/hypothesisGate.ts` | Vague goals (`"improve cancer treatment"`), non-scientific input (`"my cat likes tuna"`), instructions to the AI, gibberish. Runs as the first step of the streamed run, after the feasibility rules (a cached replay skips it): the run fails with a `VALIDATION` error and a suggested rewrite. |
 | **Feasibility check** | `_shared/feasibilityCheck.ts` | Hard physical/biological impossibilities — Abbe diffraction limit, FTL signalling, perpetual motion, absolute zero, **cryogenic exposure of living vertebrates**, no-communication theorem. Pure regex, fast and free. |
 | **Safety screen** | `_shared/safety.ts` | Human/animal subjects, BSL ≥2, controlled substances, recombinant DNA, hazardous chemicals — feeds requirements into the planning prompt. |
 | **Catalog numbers** | `_shared/catalogCheck.ts`, `skuVerify.ts` | Supplier-specific catalog-number formats (Sigma `A1234-5G`, Thermo 7–9 digits, etc.), a canonical SKU dictionary and a live lookup of Sigma-Aldrich SKUs in PubChem. A number that belongs to another product or breaks the format is removed before the plan is saved, with a note on the material. |
@@ -91,25 +91,26 @@ catalog issues into the reviewer as extra context).
 ┌──────────────────────────────────────────────────────────────────────┐
 │  Supabase Edge Function: run-experiment (Deno)                       │
 │                                                                      │
-│  Stage                        Model (primary → fallback)             │
+│  Stage                        Model chain (setting) or rule          │
 │  ─────────────────────────────────────────────────────────────────   │
-│  1. hypothesisGate            gemini-2.5-flash-lite → gpt-5-nano     │
-│  2. feasibilityCheck          deterministic (regex rules)            │
-│  3. rate-limit                100 / hr (anon by IP, signed-in by uid)│
-│  4. cache lookup              same hypothesis + pipeline version     │
-│  5. literature search         S2 + OpenAlex + PubMed (parallel),     │
+│  1. feasibilityCheck          deterministic (regex rules)            │
+│  2. rate limit (local only)   100 runs / hour                        │
+│  3. cache lookup              same hypothesis + pipeline version     │
+│  4. daily caps (hosted only)  20 / 3 / 6 per 24 h; cache hits free   │
+│  5. hypothesisGate            AI_MODEL_GATE                          │
+│  6. literature search         S2 + OpenAlex + PubMed (parallel),     │
 │                               word ranking + embedding filter        │
-│  6. novelty classify          gemini-3-flash-preview → gpt-5-nano    │
-│  7. safety screen             deterministic (prompt fragment)        │
-│  8. plan generation (SSE)     gemini-3-flash-preview → gpt-5-mini    │
-│  9. citation sanitise         deterministic (strip out-of-range)     │
-│ 10. plan guards + SKU check   deterministic (Sigma SKUs via PubChem) │
-│ 11. critique pass             gpt-5-mini → gemini-3-flash-preview    │
+│  7. novelty classify          AI_MODEL_FAST, then a rule-based check │
+│  8. safety screen             deterministic (prompt fragment)        │
+│  9. plan generation (SSE)     AI_MODEL_PLAN                          │
+│ 10. citation sanitise         deterministic (strip out-of-range)     │
+│ 11. plan guards + SKU check   deterministic (Sigma SKUs via PubChem) │
+│ 12. critique pass             AI_MODEL_REASONING                     │
 └──────────────────────────────────────────────────────────────────────┘
                                 │
                                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│  Supabase (Postgres + Realtime + Auth)                          │
+│  Supabase (Postgres + Realtime + Auth)                               │
 │  ├── runs           — hypothesis, qc, plan, critique, status, version│
 │  ├── plan_feedback  — section-level corrections + pgvector embeddings│
 │  ├── domain_rules   — distilled house rules per domain               │
@@ -118,21 +119,23 @@ catalog issues into the reviewer as extra context).
 
 Offline / background jobs
 ┌──────────────────────────────────────────────────────────────────────┐
-│  distill-house-rules (Admin)  gpt-5-mini                             │
+│  distill-house-rules (Admin)  AI_MODEL_DISTILL                       │
 │      └─ converts trusted corrections → durable per-domain rules      │
-│  eval-harness (A/B + judge)   planner: gemini-3-flash-preview        │
-│                               judge:   gpt-5  (cross-family →        │
-│                                        uncorrelated scoring errors)  │
-│  embed-feedback               text-embedding-004 (768d, cosine)      │
+│  eval-harness (A/B + judge)   planner: AI_MODEL_EVAL_PLAN            │
+│                               judge:   AI_MODEL_JUDGE (ideally a     │
+│                                        model family other than the   │
+│                                        planner's)                    │
+│  embed-feedback               AI_EMBED_MODEL (768d, cosine)          │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-**Why this routing?** Three principles: (1) **hot path → Gemini Flash** for
-latency + long context + cheap streaming; (2) **reasoning-critical → GPT-5-mini**
-for the critic and rule distillation, where one extra caught flaw compounds
-across every future plan in that domain; (3) **every chain has a cross-family
-fallback** — if one provider degrades, the pipeline keeps producing plans
-instead of 500-ing.
+**Model routing.** Each stage has a role (`PLAN`, `FAST`, `REASONING`, `GATE`,
+`DOMAIN`, `DISTILL`, `EVAL_PLAN`, `JUDGE`) and its own model chain, set by
+`AI_MODEL_<ROLE>` (comma-separated, tried in order) or `AI_MODEL` for all of
+them. A chain can name a fallback from another model family, so a stalled
+model does not stop the pipeline. The hosted demo uses
+`@cf/google/gemma-4-26b-a4b-it` for every role, with `@cf/zai-org/glm-4.7-flash`
+as the plan fallback.
 
 ### Tech stack
 
@@ -140,22 +143,14 @@ instead of 500-ing.
   TanStack Query, React Router, sonner, jsPDF.
 - **Backend** — Supabase Edge Functions (Deno), Postgres with RLS,
   Supabase Realtime for live run updates, pgvector for feedback retrieval.
-- **AI** — any OpenAI-compatible endpoint, configured by env
-  (`supabase/functions/_shared/aiProvider.ts`; local Ollama by default, see
-  RUNNING.md). The original hosted setup used the original AI gateway, routed
-  per stage:
-  - Hot path (planner, novelty): `google/gemini-3-flash-preview` —
-    long context + fast streamed structured output, fallback to
-    `openai/gpt-5-mini`.
-  - Reasoning-critical (critic, house-rules distillation):
-    `openai/gpt-5-mini` — sharper at methodological flaws, fallback to
-    `gemini-3-flash-preview`.
-  - Eval judge: `openai/gpt-5` — different family from planner so
-    judge errors are uncorrelated with planner errors (tighter eval CIs).
-  - Cheap classifiers (gate, domain normalize): `google/gemini-2.5-flash-lite`
-    with cross-family `gpt-5-nano` fallback for jailbreak resistance.
-  - Embeddings: Gemini `text-embedding-004` (768d, cosine).
-  **No user-supplied API keys required.**
+- **AI** — any OpenAI-compatible endpoint, configured by environment variables
+  (`supabase/functions/_shared/aiProvider.ts`):
+  - Hosted demo: Cloudflare Workers AI, `@cf/google/gemma-4-26b-a4b-it`
+    (plan fallback `@cf/zai-org/glm-4.7-flash`), embeddings
+    `@cf/baai/bge-base-en-v1.5` (768d, cosine).
+  - Local: Ollama with `qwen2.5:7b` by default (see RUNNING.md). OpenAI, the
+    Hugging Face router or Gemini's OpenAI endpoint work the same way.
+  **Visitors need no API key.**
 - **Literature** — Semantic Scholar Graph API, OpenAlex
   (`title_and_abstract.search`), PubMed E-utilities — best-effort,
   deduplicated by DOI then by normalised title prefix.
@@ -163,12 +158,13 @@ instead of 500-ing.
 
 ## 🚀 Quick start
 
-> **Self-hosted (current):** the original Supabase project is gone. To
-> run the whole system on one PC (local Supabase in Docker, edge functions,
-> frontend on http://localhost:5180, local Ollama or any OpenAI-compatible
-> provider), follow [`RUNNING.md`](./RUNNING.md).
+> **Whole system on one PC:** local Supabase in Docker, the edge functions,
+> the frontend on http://localhost:5180 and a local Ollama model (or any
+> OpenAI-compatible provider). Follow [`RUNNING.md`](./RUNNING.md); its
+> scripts set everything below up for you.
 
-You'll need [Bun](https://bun.sh) (or npm) and a Supabase project.
+Frontend only: you need [Bun](https://bun.sh) (or npm) and a Supabase project
+with this repository's migrations and edge functions.
 
 ```bash
 git clone https://github.com/gopalinternship-unibasel/ai-scientist.git
@@ -179,7 +175,8 @@ bun run test         # Vitest (frontend + lib); plain `bun test` is Bun's own ru
 bun run build        # production build
 ```
 
-`.env` is auto-managed by Supabase and contains:
+The frontend reads the Supabase project from these variables (for example in
+`.env.local`; `scripts/start-local.ps1` writes them for the local stack):
 
 ```
 VITE_SUPABASE_URL=...
@@ -231,8 +228,8 @@ accumulated feedback when a moderator runs `distill-house-rules` (Admin page
 or a call to the function). No schedule runs it: the only pg_cron jobs are
 `cleanup-stale-runs` and `cleanup-old-rate-limits`.
 
-**`rate_limits`** — sliding-window counter, 100 req/hour per `(identifier,
-kind)`.
+**`rate_limits`** — sliding-window counter: 100 runs per hour per `(identifier,
+kind)` locally; on the hosted demo the same rows count toward the daily caps.
 
 ### Row-level security
 
@@ -268,8 +265,8 @@ kind)`.
 - RLS is enabled on every table; service-role access is restricted to the
   edge function.
 - Anon `owner_token` is a high-entropy random string, validated server-side.
-- No secrets are exposed to the browser; the original AI gateway key lives
-  only in the edge function's environment.
+- No secrets are exposed to the browser; the AI provider key lives only in
+  the edge function's environment.
 
 Found a security issue? See [`SECURITY.md`](./SECURITY.md) — please report
 privately.

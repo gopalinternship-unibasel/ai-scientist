@@ -10,7 +10,6 @@ import {
   DEFAULT_BASE_URL,
   DEFAULT_LOCAL_MODEL,
   extractToolArgs,
-  HOSTED_CHAINS,
   parseEmbedDimensions,
   promptChars,
   resolveAIConfig,
@@ -44,16 +43,15 @@ Deno.test("AI_MODEL applies to every role; AI_MODEL_<ROLE> overrides one role as
   assertEquals(cfg.chains.JUDGE, ["llama3.1:8b", "qwen2.5:3b"]);
 });
 
-Deno.test("original AI gateway keeps the original per-role chains and legacy key", () => {
+Deno.test("a hosted provider uses AI_API_KEY and sends max_tokens by default", () => {
   const cfg = resolveAIConfig({
-    AI_BASE_URL: "https://ai-gateway.example/v1",
-    HOSTED_API_KEY: "test-key",
+    AI_BASE_URL: "https://api.cloudflare.com/client/v4/accounts/acc/ai/v1",
+    AI_API_KEY: "test-key",
+    AI_MODEL: "@cf/google/gemma-4-26b-a4b-it",
   });
   assertEquals(cfg.apiKey, "test-key");
-  assertEquals(cfg.chains.PLAN, HOSTED_CHAINS.PLAN);
-  assertEquals(cfg.chains.JUDGE, ["openai/gpt-5"]);
-  // The gateway rejected max_tokens on gpt-5, so nothing is sent by default.
-  assertEquals(cfg.maxTokensParam, "none");
+  assertEquals(cfg.chains.PLAN, ["@cf/google/gemma-4-26b-a4b-it"]);
+  assertEquals(cfg.maxTokensParam, "max_tokens");
 });
 
 Deno.test("hosted providers without a key are reported as unconfigured", () => {

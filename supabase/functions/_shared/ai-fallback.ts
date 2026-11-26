@@ -5,15 +5,14 @@
 // Used by both non-streaming (tool-call JSON) and streaming requests.
 //
 // The endpoint, key and per-role model chains come from the environment
-// (see aiProvider.ts); the original build hard-coded the original AI gateway.
+// (see aiProvider.ts).
 import { fetchWithRetry } from "./fetch-with-retry.ts";
 import { adaptChatBody, aiTimeout, chatCompletionsUrl, modelChain, type ChatBody } from "./aiProvider.ts";
 
 export type ModelChain = string[];
 
 // Hot-path generation: long context + strict JSON + streaming.
-// On the original AI gateway this is gemini-3-flash-preview → gemini-2.5-flash →
-// gpt-5-mini; locally it is AI_MODEL_PLAN (default qwen2.5:7b).
+// The chain is AI_MODEL_PLAN, else AI_MODEL (default qwen2.5:7b).
 export const PLAN_MODELS: ModelChain = modelChain("PLAN");
 
 // Cheap classification / short structured output (novelty, etc.).
