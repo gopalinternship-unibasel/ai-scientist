@@ -11,6 +11,7 @@ import { ExperimentPlanView } from "@/components/ExperimentPlanView";
 import { SolicitationBanner } from "@/components/SolicitationBanner";
 import { GenerationProgress, describeProgress, type RunProgress } from "@/components/GenerationProgress";
 import { critiqueStillRunning } from "@/lib/critiqueStatus";
+import { shouldKeepPolling } from "@/lib/runPolling";
 import { PlanCritiqueCard } from "@/components/PlanCritiqueCard";
 import { RefineDialog } from "@/components/RefineDialog";
 import { VersionSwitcher, type VersionEntry } from "@/components/VersionSwitcher";
@@ -110,6 +111,8 @@ const RunPage = () => {
     let active = true;
     // One chain load at a time for this effect run.
     let chainLoading = false;
+    // The newest run row seen, for the poll timer (stops when nothing is left to wait for).
+    let latest: Run | null = null;
 
     untrackRun(id);
 
@@ -123,6 +126,7 @@ const RunPage = () => {
       if (error || !data) { setNotFound(true); return; }
       setNotFound(false);
       const r = data as unknown as Run;
+      latest = r;
       setRun(r);
 
       // Every version in this refinement chain: up to the original run and
@@ -180,6 +184,7 @@ const RunPage = () => {
           (payload) => {
             if (!active) return;
             const updated = payload.new as unknown as Run;
+            latest = updated;
             setRun(updated);
             // When the run reaches a terminal state, do a full reload to pick
             // up any fields that the realtime payload might truncate (e.g. large plan JSON).
@@ -192,10 +197,20 @@ const RunPage = () => {
 
     // Always poll while the run is in-flight. For realtime users this is a
     // cheap fallback that catches missed events; for anon/share viewers it's
-    // the primary update mechanism. Poll every 3s.
+    // the primary update mechanism. Poll every 3s, until the run is done or
+    // failed, its review has ended and no other version is still running.
     pollTimer = setInterval(() => {
-      // Re-read current run from state via the ref-like closure. Only poll
-      // while the run hasn't reached a terminal state yet.
+      if (latest && !shouldKeepPolling({
+        status: latest.status,
+        hasCritique: !!latest.critique,
+        progress: latest.progress,
+        chainLoaded: chainKeyRef.current === `${latest.id}:${latest.status}`,
+        chainActive: chainActiveRef.current,
+      })) {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = null;
+        return;
+      }
       load();
     }, 3000);
 
