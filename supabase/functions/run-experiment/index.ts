@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.104.1";
 import { publicKey, serviceKey } from "../_shared/supabaseKeys.ts";
 import {
-  DAY_MINUTES, decideRunLimit, hostedCapsActive, quotaFor, resolveRunCaps, RUN_KIND, type RunUsage,
+  DAY_MINUTES, decideRunLimit, hostedCapsActive, quotaFor, releaseRunSlot, reserveRunSlot, resolveRunCaps, RUN_KIND, type RunUsage,
 } from "../_shared/runLimits.ts";
 
 import { corsHeaders } from "../_shared/cors.ts";
@@ -35,7 +35,7 @@ import { fetchHouseRules } from "../_shared/houseRules.ts";
 import { planSchema, buildPlannerSystemPrompt, buildPlannerUserMessage } from "../_shared/plannerCore.ts";
 import { aiApiKey, contentAsJson, extractToolArgs, promptChars } from "../_shared/aiProvider.ts";
 import { tryParsePartial } from "../_shared/partialJson.ts";
-import { hashForNewRun, markRunDone } from "../_shared/runPersistence.ts";
+import { hashForNewRun, isReusableCacheRow, markRunDone } from "../_shared/runPersistence.ts";
 import {
   chooseRepaired, effectiveConstraints, filterRelevantRules, planDigest, refinementConstraintPrompt,
   repairableIssues, repairInstruction, verificationIssueLines, verifyPlan,
@@ -590,6 +590,8 @@ serve(async (req) => {
       .eq("status", "done")
       .is("parent_run_id", null)
       .not("plan", "is", null)
+      // A plan whose independent review is missing is not replayed.
+      .not("critique", "is", null)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -598,7 +600,7 @@ serve(async (req) => {
     // migration 20261109200000), and re-run the deterministic plan guards on
     // it, so entries saved before a guard existed are served corrected.
     let cached: { id: string; qc: unknown; plan: unknown; critique: unknown } | null = null;
-    if (cacheRow && typeof cacheRow.hypothesis === "string" && await hashHypothesis(cacheRow.hypothesis) === hHash) {
+    if (cacheRow && isReusableCacheRow(cacheRow) && typeof cacheRow.hypothesis === "string" && await hashHypothesis(cacheRow.hypothesis) === hHash) {
       const refs = ((cacheRow.qc as { references?: Reference[] } | null)?.references) ?? [];
       const { plan: checked, verification } = verifyPlan(cacheRow.plan, { hypothesis, references: refs });
       if (verification.issues.some((i) => i.severity === "high")) {
@@ -611,12 +613,14 @@ serve(async (req) => {
       } else {
         cached = { id: cacheRow.id, qc: cacheRow.qc, plan: checked, critique: cacheRow.critique };
       }
-    } else if (cacheRow) {
+    } else if (cacheRow && isReusableCacheRow(cacheRow)) {
       console.warn(JSON.stringify({ step: "cache_entry_rejected", id: cacheRow.id, reason: "hash does not match its hypothesis" }));
     }
 
     // Hosted daily caps: only a run that will call the AI is counted (a
     // refinement is; a cached replay is not).
+    // rateSlotId lets the gate give the slot back when it rejects the input.
+    let rateSlotId: string | null = null;
     if (hostedCapsActive(runCaps) && !cached) {
       const usage = await runUsage(supabase, rlIdent);
       const decision = decideRunLimit(runCaps, !!userId, usage);
@@ -627,7 +631,7 @@ serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json", ...rateHeaders({ ...quota, remaining: 0 }) },
         });
       }
-      await supabase.from("rate_limits").insert({ identifier: rlIdent, kind: RUN_KIND });
+      rateSlotId = await reserveRunSlot(supabase, rlIdent);
     }
 
     // Create run row (always create new row for ownership / share semantics, even when reusing data)
@@ -745,6 +749,8 @@ serve(async (req) => {
             setProgress({ stage: "gate" });
             const verdict = await gateHypothesis(hypothesis, AI_API_KEY);
             if (!verdict.ok) {
+              // A rejected input is not a run: it does not use up a daily run.
+              await releaseRunSlot(supabase, rateSlotId);
               const msg = verdict.reason ?? "This input doesn't look like a testable hypothesis.";
               // The SSE stream is already closed here, so the stored error
               // is all the run page can show: keep the gate's suggestion.
@@ -899,6 +905,7 @@ serve(async (req) => {
                 // Lets the source check match a step that cites the DOI.
                 doi: p.externalId?.startsWith("10.") ? p.externalId : undefined,
                 source: p.source,
+                ...(p.alsoFoundIn?.length ? { also_found_in: p.alsoFoundIn } : {}),
                 ...((p as { embed_similarity?: number }).embed_similarity !== undefined
                   ? { embed_similarity: (p as { embed_similarity?: number }).embed_similarity }
                   : {}),

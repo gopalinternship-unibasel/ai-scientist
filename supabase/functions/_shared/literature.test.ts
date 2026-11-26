@@ -1,7 +1,7 @@
 // Tests for the Semantic Scholar client in literature.ts (stubbed network).
 // Run: deno test --allow-net --allow-env --allow-read supabase/functions/_shared/
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { searchPubMed, searchS2 } from "./literature.ts";
+import { type LitPaper, mergePapers, searchPubMed, searchS2 } from "./literature.ts";
 
 const page = { data: [{ paperId: "p1", title: "Trehalose cryopreservation", year: 2015, externalIds: { DOI: "10.1/ABC" }, authors: [{ name: "A" }] }] };
 
@@ -57,4 +57,44 @@ Deno.test("searchPubMed asks E-utilities for Best Match order and maps the summa
   assertEquals(papers[0].source, "pubmed");
   assertEquals(papers[0].year, 2022);
   assertEquals(papers[0].url, "https://doi.org/10.1/x");
+});
+
+Deno.test("searchS2 retries once after a 5xx and returns the papers", async () => {
+  const seen: Headers[] = [];
+  const papers = await searchS2("trehalose", 4500, stub([503, 200], seen));
+  assertEquals(seen.length, 2);
+  assertEquals(papers.length, 1);
+});
+
+Deno.test("searchS2 reports a persistent 5xx as a failure and does not retry a 404", async () => {
+  await assertRejects(() => searchS2("trehalose", 4500, stub([500, 502])), Error, "server error");
+  const seen: Headers[] = [];
+  assertEquals(await searchS2("trehalose", 4500, stub([404], seen)), []);
+  assertEquals(seen.length, 1);
+});
+
+const paper = (source: LitPaper["source"], title: string, externalId?: string): LitPaper => ({ source, title, externalId });
+
+Deno.test("mergePapers keeps the first copy and lists the other sources that found it", () => {
+  const merged = mergePapers([
+    paper("s2", "Trehalose cryopreservation of cells", "10.1/abc"),
+    paper("openalex", "Trehalose Cryopreservation of Cells.", "10.1/abc"),
+    paper("pubmed", "Trehalose cryopreservation of cells", "pmid:42"),
+    paper("pubmed", "A different paper", "pmid:43"),
+  ]);
+  assertEquals(merged.length, 2);
+  assertEquals(merged[0].source, "s2");
+  assertEquals(merged[0].alsoFoundIn, ["openalex", "pubmed"]);
+  assertEquals(merged[1].alsoFoundIn, undefined);
+});
+
+Deno.test("mergePapers does not list a source twice or the kept paper's own source", () => {
+  const merged = mergePapers([
+    paper("openalex", "Same title here", "10.2/x"),
+    paper("openalex", "Same title here", "10.2/x"),
+    paper("pubmed", "Same title here", "10.2/x"),
+    paper("pubmed", "Same title here", "10.2/x"),
+  ]);
+  assertEquals(merged.length, 1);
+  assertEquals(merged[0].alsoFoundIn, ["pubmed"]);
 });

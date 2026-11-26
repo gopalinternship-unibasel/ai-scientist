@@ -27,6 +27,14 @@ const signalConfig = {
   },
 } as const;
 
+const SOURCE_NAMES = { s2: "Semantic Scholar", openalex: "OpenAlex", pubmed: "PubMed" } as const;
+
+/** "also found in PubMed / Semantic Scholar" for a reference that several sources returned. */
+export function alsoFoundInLabel(also?: ("s2" | "openalex" | "pubmed")[]): string | null {
+  const names = (also ?? []).map((k) => SOURCE_NAMES[k]).filter(Boolean);
+  return names.length > 0 ? `also found in ${names.join(" / ")}` : null;
+}
+
 export const LiteratureQCCard = ({ qc: stored, hypothesis }: { qc: LiteratureQC; hypothesis?: string }) => {
   // Runs saved before the novelty verdict check get it here (noveltyDisplay.ts).
   const qc = displayQc(stored, hypothesis);
@@ -96,6 +104,11 @@ export const LiteratureQCCard = ({ qc: stored, hypothesis }: { qc: LiteratureQC;
                       {r.year ? ` · ${r.year}` : ""}
                       {typeof r.citationCount === "number" ? ` · ${r.citationCount} citations` : ""}
                     </div>
+                    {alsoFoundInLabel(r.also_found_in) && (
+                      <div className="mt-0.5 text-xs text-muted-foreground" data-testid="also-found-in">
+                        {alsoFoundInLabel(r.also_found_in)}
+                      </div>
+                    )}
                   </div>
                   <ExternalLink className="mt-1 h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                 </a>

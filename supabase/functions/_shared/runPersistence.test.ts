@@ -44,3 +44,12 @@ Deno.test("markRunDone throws on any other error instead of leaving the run in '
   const { db } = fakeDb([{ code: "42501", message: "permission denied" }]);
   await assertRejects(() => markRunDone(db, "run-3", { plan: {} }), Error, "permission denied");
 });
+
+import { isReusableCacheRow } from "./runPersistence.ts";
+
+Deno.test("only a done run with a plan and a critique is reused from the cache", () => {
+  assertEquals(isReusableCacheRow({ plan: { title: "t" }, critique: { verdict: "ok" } }), true);
+  assertEquals(isReusableCacheRow({ plan: { title: "t" }, critique: null }), false);
+  assertEquals(isReusableCacheRow({ plan: { title: "t" } }), false);
+  assertEquals(isReusableCacheRow({ plan: null, critique: { verdict: "ok" } }), false);
+});

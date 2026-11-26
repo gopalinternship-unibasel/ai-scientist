@@ -44,3 +44,12 @@ export async function markRunDone(
   if (error) throw new Error(`could not save the finished plan: ${error.message}`);
   return { droppedHash: false };
 }
+
+/**
+ * A finished run is replayed from the cache only when it carries its plan
+ * and the independent review of it. A run whose review failed or was cut off
+ * (critique null) would otherwise be replayed forever without one.
+ */
+export function isReusableCacheRow(row: { plan?: unknown; critique?: unknown }): boolean {
+  return row.plan != null && typeof row.critique === "object" && row.critique !== null;
+}

@@ -104,3 +104,32 @@ export function quotaFor(caps: RunCaps, signedIn: boolean, usage: RunUsage): { l
   const used = identityLimit !== null ? usage.identity : usage.global;
   return { limit, used, remaining, window: "day" };
 }
+
+// Minimal shape of the supabase-js client used for the daily-run slot (keeps it testable).
+export interface RateLimitsTable {
+  from(table: "rate_limits"): {
+    insert(values: { identifier: string; kind: string }): {
+      select(columns: "id"): { single(): PromiseLike<{ data: { id: string } | null; error: unknown }> };
+    };
+    delete(): { eq(column: "id", value: string): PromiseLike<{ error: unknown }> };
+  };
+}
+
+/**
+ * Count one AI run against the caller's daily cap and return the id of the
+ * counted row, so the slot can be given back when the request turns out not
+ * to produce a plan (see releaseRunSlot). null when the row could not be read
+ * back; the run is then counted and simply cannot be refunded.
+ */
+export async function reserveRunSlot(db: RateLimitsTable, identifier: string): Promise<string | null> {
+  const { data } = await db.from("rate_limits").insert({ identifier, kind: RUN_KIND }).select("id").single();
+  return data?.id ?? null;
+}
+
+/** Give back the daily-run slot taken by reserveRunSlot (a rejected hypothesis is not a run). */
+export async function releaseRunSlot(db: RateLimitsTable, slotId: string | null): Promise<void> {
+  if (!slotId) return;
+  try {
+    await db.from("rate_limits").delete().eq("id", slotId);
+  } catch { /* the refund is best effort; the slot then ages out after 24 h */ }
+}

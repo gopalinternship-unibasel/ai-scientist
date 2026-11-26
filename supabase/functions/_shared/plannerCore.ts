@@ -188,7 +188,7 @@ REQUIREMENTS:
 - Use exactly the doses, concentrations, cell lines and organisms the hypothesis states. A stock solution may be more concentrated, but the protocol must say the working concentration from the hypothesis.
 - Budget MUST be anchored to the REFERENCE COST CATALOG below — do not invent prices that are wildly off (>20%).
 - Budget total MUST equal the sum of line items, and line items must roughly equal materials subtotal + labour + equipment + overhead.
-- Protocol step \`source\` (optional): when a step follows an entry of the KNOWN RELATED WORK list, its number in brackets, e.g. [1]; otherwise a short plain label such as "manufacturer's instructions", or leave it out. NEVER write a URL, DOI, PMID or paper title that is not in that list. Unlisted sources are removed before the plan is shown.
+- Protocol step \`source\` (optional): when a step follows an entry of the KNOWN RELATED WORK list, its number in brackets, e.g. [1]; otherwise a short plain label such as "manufacturer's instructions", or leave it out. NEVER write a URL, DOI, PMID or paper title that is not in that list. Unlisted sources are removed before the plan is shown. When KNOWN RELATED WORK is given, read each entry's title and put its number in the source field of every protocol step whose method, assay, model or readout that paper covers; a step no listed paper supports gets a plain label or no source. Do not stretch a paper to a step it does not support, and do not invent support.
 - CITATIONS: Use ONLY the canonical format \`[N]\` (or \`(see [N, M])\` for multiples). N must be a 1-based index into the KNOWN RELATED WORK list. Never invent reference numbers; never use prose forms like "(ref. 1)" or "(see reference 1)".
 - Timeline must be phased with explicit dependencies.
 - The 'validation' section gives the qualitative approach.
@@ -212,8 +212,11 @@ export function buildPlannerUserMessage(opts: {
   • DO NOT use any other form ((ref. 1), [ref. 1], (1), etc.)
 ${opts.references.map((r, i) => `[${i + 1}] ${r.title} (${r.year ?? "n.d."}) — ${r.url ?? ""}`).join("\n")}`
     : "";
+  const refInstruction = opts.references.length
+    ? `\n\nFor each protocol step that one of these papers supports, set that step's source to its number, e.g. "[1]". Leave the source out where no listed paper supports the step.`
+    : "";
   return `HYPOTHESIS:
-${opts.hypothesis}${refContext}
+${opts.hypothesis}${refContext}${refInstruction}
 
 Produce the full experiment plan.`;
 }

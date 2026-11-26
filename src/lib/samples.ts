@@ -127,6 +127,8 @@ export type LiteratureQC = {
     venue?: string | null;
     citationCount?: number | null;
     url?: string;
+    /** Other sources that returned the same paper (shown as "also found in"). */
+    also_found_in?: ("s2" | "openalex" | "pubmed")[];
     /** NEW (Batch B): which source surfaced this paper. */
     source?: "s2" | "openalex" | "pubmed";
   }[];

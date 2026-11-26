@@ -25,6 +25,8 @@ export interface LitPaper {
   venue?: string | null;
   citationCount?: number | null;
   url?: string;
+  /** Other sources that returned the same paper (set when duplicates are merged). */
+  alsoFoundIn?: LitPaper["source"][];
 }
 
 // The fields read from each API's JSON (everything is optional there).
@@ -77,11 +79,12 @@ const DEGRADED_TIMEOUT = 2500;
 // Semantic Scholar's unauthenticated pool is shared by every anonymous
 // client and answers HTTP 429 most of the time (seen on 9 Nov 2026 for
 // almost every query). A free API key (SEMANTIC_SCHOLAR_API_KEY, sent as
-// x-api-key) gets its own quota. Without one, a throttled call is retried
-// once after a short pause, and a call that stays throttled counts as a
-// failure (not as "no papers"), so an all-sources outage is reported as
-// rate-limited.
+// x-api-key) gets its own quota. Without one, a throttled call (429) or a
+// server error (5xx) is retried once after a short pause, and a call that
+// stays throttled or failing counts as a failure (not as "no papers"), so an
+// all-sources outage is reported as rate-limited.
 const S2_RETRY_MS = 1100;
+const S2_RETRY_TIMEOUT = 3000;
 
 function s2Headers(): Record<string, string> {
   const key = Deno.env.get("SEMANTIC_SCHOLAR_API_KEY")?.trim();
@@ -100,18 +103,21 @@ export async function searchS2(
     "fields",
     "title,abstract,year,authors.name,venue,citationCount,url,externalIds",
   );
-  const call = () => fetchFn(url.toString(), {
+  const call = (t: number) => fetchFn(url.toString(), {
     headers: s2Headers(),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(t),
   });
-  let res = await call();
-  if (res.status === 429) {
+  const retryable = (status: number) => status === 429 || status >= 500;
+  let res = await call(timeoutMs);
+  if (retryable(res.status)) {
     try { await res.body?.cancel(); } catch { /* noop */ }
     await new Promise((r) => setTimeout(r, S2_RETRY_MS));
-    res = await call();
-    if (res.status === 429) {
+    // The second try gets a shorter timeout, so a failing source costs at
+    // most about 5 s on top of the first attempt.
+    res = await call(Math.min(timeoutMs, S2_RETRY_TIMEOUT));
+    if (retryable(res.status)) {
       try { await res.body?.cancel(); } catch { /* noop */ }
-      throw new Error("Semantic Scholar rate limit (429)");
+      throw new Error(res.status === 429 ? "Semantic Scholar rate limit (429)" : `Semantic Scholar server error (${res.status})`);
     }
   }
   if (!res.ok) return [];
@@ -278,6 +284,36 @@ async function searchSourceWithFallback(
   return { papers: [], status: lastErr ? "rejected" : "fulfilled" };
 }
 
+/**
+ * Merge papers from several sources. Dedup priority is the order of the list
+ * (S2 / OpenAlex before PubMed: they carry abstracts), by DOI, then by
+ * normalised title. The kept paper remembers the other sources that found it
+ * in alsoFoundIn, so a paper PubMed and OpenAlex both returned is shown as
+ * found in both.
+ */
+export function mergePapers(papers: LitPaper[]): LitPaper[] {
+  const merged: LitPaper[] = [];
+  const byDoi = new Map<string, LitPaper>();
+  const byTitle = new Map<string, LitPaper>();
+  for (const p of papers) {
+    if (!p.title) continue;
+    const doiKey = p.externalId && p.externalId.startsWith("10.") ? p.externalId : null;
+    const tKey = titleKey(p.title);
+    const kept = (doiKey ? byDoi.get(doiKey) : undefined) ?? (tKey ? byTitle.get(tKey) : undefined);
+    if (kept) {
+      const also = new Set(kept.alsoFoundIn ?? []);
+      if (p.source !== kept.source) also.add(p.source);
+      if (also.size > 0) kept.alsoFoundIn = [...also];
+      continue;
+    }
+    const copy: LitPaper = { ...p };
+    if (doiKey) byDoi.set(doiKey, copy);
+    if (tKey) byTitle.set(tKey, copy);
+    merged.push(copy);
+  }
+  return merged;
+}
+
 /** How many merged candidates searchLiterature returns (the caller re-ranks and keeps 8). */
 export const MAX_CANDIDATES = 12;
 
@@ -312,20 +348,7 @@ export async function searchLiterature(query: string, rankText?: string): Promis
     console.log(`[literature] parallel degraded search recovered ${total} hits`);
   }
 
-  // Dedup priority: prefer the source with abstract (S2 / OpenAlex over PubMed).
-  const merged: LitPaper[] = [];
-  const seenDoi = new Set<string>();
-  const seenTitle = new Set<string>();
-  for (const p of [...s2Papers, ...oaPapers, ...pmPapers]) {
-    if (!p.title) continue;
-    const doiKey = p.externalId && p.externalId.startsWith("10.") ? p.externalId : null;
-    const tKey = titleKey(p.title);
-    if (doiKey && seenDoi.has(doiKey)) continue;
-    if (!doiKey && seenTitle.has(tKey)) continue;
-    if (doiKey) seenDoi.add(doiKey);
-    seenTitle.add(tKey);
-    merged.push(p);
-  }
+  const merged = mergePapers([...s2Papers, ...oaPapers, ...pmPapers]);
   // Sort: coverage of the hypothesis first, then papers with abstracts
   // (more useful for novelty classification), then citation count.
   const concepts = hypothesisConcepts(rankText ?? query);

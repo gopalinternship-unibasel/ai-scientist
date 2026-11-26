@@ -85,3 +85,47 @@ Deno.test("quota for a caller no set cap applies to shows the local figure", () 
     { limit: 100, used: 2, remaining: 98, window: "day" },
   );
 });
+
+import { releaseRunSlot, reserveRunSlot, type RateLimitsTable } from "./runLimits.ts";
+
+function fakeRateLimits() {
+  const rows = new Map<string, { identifier: string; kind: string }>();
+  let n = 0;
+  const db: RateLimitsTable = {
+    from: () => ({
+      insert: (values) => ({
+        select: () => ({
+          single: () => {
+            const id = `row-${++n}`;
+            rows.set(id, values);
+            return Promise.resolve({ data: { id }, error: null });
+          },
+        }),
+      }),
+      delete: () => ({
+        eq: (_col, id) => {
+          rows.delete(id);
+          return Promise.resolve({ error: null });
+        },
+      }),
+    }),
+  };
+  return { db, rows };
+}
+
+Deno.test("a reserved run slot is counted and can be given back, only that row", async () => {
+  const { db, rows } = fakeRateLimits();
+  const other = await reserveRunSlot(db, "ip:1.2.3.4");
+  const mine = await reserveRunSlot(db, "ip:1.2.3.4");
+  assertEquals(rows.size, 2);
+  await releaseRunSlot(db, mine);
+  assertEquals(rows.size, 1);
+  assertEquals([...rows.keys()], [other]);
+});
+
+Deno.test("releasing a slot without an id does nothing", async () => {
+  const { db, rows } = fakeRateLimits();
+  await reserveRunSlot(db, "user:u1");
+  await releaseRunSlot(db, null);
+  assertEquals(rows.size, 1);
+});
