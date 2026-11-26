@@ -268,8 +268,18 @@ export interface MaterialsLineChange {
   category: string;
   /** What the model wrote on the budget line. */
   stated: number;
-  /** Subtotal of the materials table (what the line now says). */
+  /** Subtotal of the materials table (what the budget's materials lines now add up to). */
   table: number;
+  /** How many materials lines the budget had, when more than one (the shortfall is then its own line). */
+  lines?: number;
+}
+
+/** The note the reader sees when the budget's materials lines were short of the materials table. */
+export function materialsLineNote(c: MaterialsLineChange, usd: (n: number) => string): string {
+  if (c.lines && c.lines > 1) {
+    return `The budget's Materials lines (${usd(c.stated)} in total) were raised to the materials table subtotal (${usd(c.table)}): the ${usd(c.table - c.stated)} difference is shown as its own line, no listed line was changed, and the total includes it.`;
+  }
+  return `The budget line "${c.category}" (${usd(c.stated)}) was lower than the materials table subtotal (${usd(c.table)}); it now shows the subtotal, and the total includes it.`;
 }
 
 /** The budget line that pays for the materials table ("Materials", "Reagents & consumables"). */
@@ -308,6 +318,17 @@ export function reconcileMaterialsLine<B extends BudgetLike>(
   if (idx < 0) return { budget, change: null };
   const stated = Math.round(budget.line_items.filter(isMaterials).reduce((s, li) => s + (num(li?.amount_usd) ?? 0), 0) * 100) / 100;
   if (stated >= table - 1) return { budget, change: null };
+  const count = budget.line_items.filter(isMaterials).length;
+  if (count > 1) {
+    // Several lines: adding the shortfall to one of them would put it under
+    // the wrong label (run 061c7d35: "HepG2 cell line" showed $1,095), so it
+    // is a line of its own.
+    const extra = { category: "Materials: difference to the materials table", amount_usd: Math.round((table - stated) * 100) / 100 };
+    return {
+      budget: { ...budget, line_items: [...budget.line_items, extra] },
+      change: { category: budget.line_items[idx]?.category ?? "Materials", stated, table, lines: count },
+    };
+  }
   const first = num(budget.line_items[idx]?.amount_usd) ?? 0;
   const raised = Math.round((first + table - stated) * 100) / 100;
   const line_items = budget.line_items.map((li, i) => (i === idx ? { ...li, amount_usd: raised } : li));

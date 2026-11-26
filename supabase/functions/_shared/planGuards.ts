@@ -14,7 +14,7 @@
 //    timeline to 8 weeks" produced $16,235 and 5 phases of one month.
 
 import {
-  costLineItems, MATERIALS_LINE_RE, materialsSubtotal, reconcileBudget, reconcileMaterialsLine, sanitizeStepSources,
+  costLineItems, MATERIALS_LINE_RE, materialsLineNote, materialsSubtotal, reconcileBudget, reconcileMaterialsLine, sanitizeStepSources,
   type RefLike, type SourceReport,
 } from "./planIntegrity.ts";
 import { CATALOG_GROUPS, relevantCatalogGroups } from "./costCatalog.ts";
@@ -255,6 +255,8 @@ export interface RefinementConstraints {
   max_budget_usd?: number;
   /** The currency the instruction named when it was not US dollars ("CHF"); the number is compared as USD. */
   budget_currency?: string;
+  /** "under / below / less than $X": a plan that totals exactly $X does not meet it ("$X or less", "at most $X" do). */
+  max_budget_strict?: boolean;
   /** "Make it cheaper", "reduce the budget": the total must be below this (the refined plan's total). */
   lower_budget_than_usd?: number;
   max_timeline_weeks?: number;
@@ -315,6 +317,7 @@ export function effectiveConstraints(
   if (out.max_budget_usd === undefined && positive(earlier.max_budget_usd) && !liftsLimit(s, "budget")) {
     out.max_budget_usd = earlier.max_budget_usd;
     if (typeof earlier.budget_currency === "string") out.budget_currency = earlier.budget_currency;
+    if (earlier.max_budget_strict === true) out.max_budget_strict = true;
     inherited.push("budget");
   }
   if (out.max_timeline_weeks === undefined && positive(earlier.max_timeline_weeks) && !liftsLimit(s, "timeline")) {
@@ -428,7 +431,18 @@ const OTHER_CURRENCY: Array<[RegExp, string]> = [
   [/jpy|yen|¥/, "JPY"], [/inr|rupee|₹/, "INR"],
 ];
 
-interface BudgetCap { usd: number; currency?: string }
+interface BudgetCap { usd: number; currency?: string; strict?: boolean }
+
+/**
+ * Whether the matched wording asks for strictly less ("under", "below",
+ * "less than", "lower than") rather than "at most": "$3,000 or less", "at
+ * most $3,000", "maximum $3,000", "no more than $3,000", "up to", "within"
+ * include the figure itself, and so does "$3,000 or under".
+ */
+export function isStrictLimit(matched: string): boolean {
+  return /(?<![a-z])(?:under|below|beneath|less than|lower than)(?![a-z])/.test(matched)
+    && !/\bor\s+(?:less|lower|below|under|cheaper)\b/.test(matched);
+}
 
 /**
  * Whether the words before an amount make it the price of one item ("use an
@@ -485,7 +499,7 @@ function findBudgetCap(s: string, patterns: CapPattern[], markedOnly: boolean): 
       const top = upper ? money(upper[1], upper[2] ?? g.mult) : null;
       if (top && top > v) v = top;
       const currency = OTHER_CURRENCY.find(([cur]) => cur.test(mark))?.[1];
-      found.push({ usd: v, ...(currency ? { currency } : {}), at, kind });
+      found.push({ usd: v, ...(currency ? { currency } : {}), ...(isStrictLimit(m[0]) ? { strict: true } : {}), at, kind });
     }
   }
   if (!found.length) return undefined;
@@ -493,7 +507,7 @@ function findBudgetCap(s: string, patterns: CapPattern[], markedOnly: boolean): 
   const pick = requests.length
     ? requests.reduce((a, b) => (b.at < a.at ? b : a))
     : found.reduce((a, b) => (b.at > a.at ? b : a));
-  return { usd: pick.usd, ...(pick.currency ? { currency: pick.currency } : {}) };
+  return { usd: pick.usd, ...(pick.currency ? { currency: pick.currency } : {}), ...(pick.strict ? { strict: true } : {}) };
 }
 
 const CUT_VERB = String.raw`(?:reduce|cut|lower|decrease|trim|slash|shrink|drop|bring down)`;
@@ -604,6 +618,7 @@ export function parseRefinementConstraints(
     if (cap) {
       out.max_budget_usd = cap.usd;
       if (cap.currency) out.budget_currency = cap.currency;
+      if (cap.strict) out.max_budget_strict = true;
     }
   }
   if (out.max_budget_usd === undefined && parentTotal && parentTotal > 0 && asksLowerBudget(s)) {
@@ -659,9 +674,20 @@ export function parseRefinementConstraints(
  * outcome, not a cap, and "the budget may exceed $5,000" is not a ceiling.
  */
 export function hypothesisBudgetCap(hypothesis: string | null | undefined): number | undefined {
+  return hypothesisBudgetLimit(hypothesis)?.usd;
+}
+
+/** The hypothesis' budget cap and whether it is strict ("under $3,000") or inclusive ("$3,000 or less"). */
+export function hypothesisBudgetLimit(hypothesis: string | null | undefined): { usd: number; strict: boolean } | undefined {
   const s = digitsForWords((hypothesis ?? "").toLowerCase());
   if (!s) return undefined;
-  return findBudgetCap(s, HYPOTHESIS_CAPS, true)?.usd;
+  const cap = findBudgetCap(s, HYPOTHESIS_CAPS, true);
+  return cap ? { usd: cap.usd, strict: !!cap.strict } : undefined;
+}
+
+/** Whether a total breaks a cap: strictly under means the figure itself is too much; "at most" keeps the 1% rounding allowance. */
+export function exceedsCap(total: number, cap: number, strict: boolean): boolean {
+  return strict ? total >= cap : total > cap * 1.01;
 }
 
 /** "Materials $2,030, Labour $1,000, Overhead $1,000": the line items, for findings about the total. */
@@ -858,7 +884,7 @@ export function verifyPlan(
       issues.push({
         kind: "materials_line_corrected",
         severity: "medium",
-        detail: `The budget line "${change.category}" (${usd(change.stated)}) was lower than the materials table subtotal (${usd(change.table)}); it now shows the subtotal, and the total includes it.`,
+        detail: materialsLineNote(change, usd),
       });
     }
     const { budget, check } = reconcileBudget(withMaterials);
@@ -1004,12 +1030,13 @@ export function verifyPlan(
   // 6) Limits: a budget cap the hypothesis states, and the refinement's limits.
   const total = Number(plan.budget?.total_usd) || 0;
   const overBy = (cap: number) => `this plan totals ${usd(total)}${lineItemSummary(plan.budget) ? ` (${lineItemSummary(plan.budget)})` : ""}, ${usd(total - cap)} over`;
-  const hypCap = hypothesisBudgetCap(ctx.hypothesis);
-  if (hypCap !== undefined && plan.budget && total > hypCap * 1.01) {
+  const hypLimit = hypothesisBudgetLimit(ctx.hypothesis);
+  const hypCap = hypLimit?.usd;
+  if (hypCap !== undefined && plan.budget && exceedsCap(total, hypCap, hypLimit!.strict)) {
     issues.push({
       kind: "budget_cap_not_met",
       severity: "high",
-      detail: `The hypothesis sets a budget of at most ${usd(hypCap)}; ${overBy(hypCap)}.`,
+      detail: `The hypothesis sets a budget ${hypLimit!.strict ? "below" : "of at most"} ${usd(hypCap)}; ${overBy(hypCap)}.`,
     });
   }
   // The refinement's own limits and those of earlier refinements in the
@@ -1019,7 +1046,7 @@ export function verifyPlan(
     ? "An earlier refinement of this plan asked for"
     : "The refinement asked for";
   if (constraints.max_budget_usd !== undefined && plan.budget) {
-    if (total > constraints.max_budget_usd * 1.01) {
+    if (exceedsCap(total, constraints.max_budget_usd, !!constraints.max_budget_strict)) {
       // "CHF 3,000": the plan is costed in US dollars, so the number is compared as dollars, and the finding says so.
       const cap = constraints.budget_currency
         ? `${constraints.budget_currency} ${constraints.max_budget_usd.toLocaleString("en-US")} (compared here as ${usd(constraints.max_budget_usd)}, because the plan is costed in US dollars)`
@@ -1027,7 +1054,7 @@ export function verifyPlan(
       issues.push({
         kind: "refinement_budget_not_met",
         severity: "high",
-        detail: `${asked("budget")} a budget of at most ${cap}; ${overBy(constraints.max_budget_usd)}.`,
+        detail: `${asked("budget")} a budget ${constraints.max_budget_strict ? "below" : "of at most"} ${cap}; ${overBy(constraints.max_budget_usd)}.`,
       });
     }
   }
@@ -1127,7 +1154,7 @@ export function verificationIssueLines(v: PlanVerification): string[] {
 export function refinementConstraintPrompt(c: RefinementConstraints): string {
   const lines: string[] = [];
   if (c.max_budget_usd !== undefined) {
-    lines.push(`- budget.total_usd MUST be at most ${c.max_budget_usd} USD${c.budget_currency ? ` (the instruction says ${c.budget_currency}; this plan is costed in USD, so use the same number in USD)` : ""}${c.inherited?.includes("budget") ? " (a limit from an earlier refinement that still holds)" : ""}, and the line items must add up to it. Cut scope, FTE, duration or quantities to get there.`);
+    lines.push(`- budget.total_usd MUST be ${c.max_budget_strict ? "below" : "at most"} ${c.max_budget_usd} USD${c.budget_currency ? ` (the instruction says ${c.budget_currency}; this plan is costed in USD, so use the same number in USD)` : ""}${c.inherited?.includes("budget") ? " (a limit from an earlier refinement that still holds)" : ""}, and the line items must add up to it. Cut scope, FTE, duration or quantities to get there.`);
   }
   if (c.lower_budget_than_usd !== undefined) {
     lines.push(`- budget.total_usd MUST be clearly lower than the previous plan's ${c.lower_budget_than_usd} USD, and the line items must add up to it. Cut scope, FTE, duration or quantities to get there.`);

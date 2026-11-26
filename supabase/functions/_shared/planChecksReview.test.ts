@@ -22,7 +22,7 @@ import {
   checkCatalogNumbers, dilutionIssues, doseIssues, hypothesisCellLines, hypothesisDoses, missingMaterials,
   readoutMissing, stepDurationIssues, stripStepCatalogNumbers,
 } from "./planContentChecks.ts";
-import { reconcileMaterialsLine } from "./planIntegrity.ts";
+import { materialsLineNote, reconcileMaterialsLine } from "./planIntegrity.ts";
 import { plainCellLineIn } from "./catalogCheck.ts";
 import { parseDurationToHours } from "./timelineCheck.ts";
 import { claimedBudgetAbove, cleanCritique } from "./critiqueGuards.ts";
@@ -263,19 +263,19 @@ Deno.test("refinement limits: a limit holds for later refinements of the chain u
   const v2 = verifyPlan({ budget: { line_items: [{ category: "Labour", amount_usd: 2900 }], total_usd: 2900 }, timeline: [{ duration: "6 weeks" }] }, {
     hypothesis: METFORMIN, references: [], refinementInstruction: "Keep the total budget under $3,000.", fresh: true,
   }).plan;
-  assertEquals(v2.verification?.refinement, { max_budget_usd: 3000 });
+  assertEquals(v2.verification?.refinement, { max_budget_usd: 3000, max_budget_strict: true });
 
   // v3 asks only for a shorter timeline: the budget limit still holds.
-  assertEquals(effectiveConstraints("Shorten the overall timeline to 2 weeks.", v2), { max_timeline_weeks: 2, max_budget_usd: 3000, inherited: ["budget"] });
+  assertEquals(effectiveConstraints("Shorten the overall timeline to 2 weeks.", v2), { max_timeline_weeks: 2, max_budget_usd: 3000, max_budget_strict: true, inherited: ["budget"] });
   const over = { budget: { line_items: [{ category: "Labour", amount_usd: 9000 }], total_usd: 9000 }, timeline: [{ duration: "2 weeks" }] };
   const v3 = verifyPlan(over, { hypothesis: METFORMIN, references: [], refinementInstruction: "Shorten the overall timeline to 2 weeks.", parentPlan: v2, fresh: true });
   const finding = v3.verification.issues.find((i) => i.kind === "refinement_budget_not_met");
-  assertEquals(finding?.detail, "An earlier refinement of this plan asked for a budget of at most $3,000; this plan totals $9,000 (Labour $9,000), $6,000 over.");
+  assertEquals(finding?.detail, "An earlier refinement of this plan asked for a budget below $3,000; this plan totals $9,000 (Labour $9,000), $6,000 over.");
   assertEquals(v3.verification.issues.some((i) => i.kind === "refinement_timeline_not_met"), false);
-  assert(refinementConstraintPrompt(effectiveConstraints("Shorten the overall timeline to 2 weeks.", v2)).includes("at most 3000 USD (a limit from an earlier refinement that still holds)"));
+  assert(refinementConstraintPrompt(effectiveConstraints("Shorten the overall timeline to 2 weeks.", v2)).includes("below 3000 USD (a limit from an earlier refinement that still holds)"));
 
   // v4, refined from v3, still carries both.
-  assertEquals(effectiveConstraints("Use 96-well plates.", v3.plan), { max_budget_usd: 3000, max_timeline_weeks: 2, inherited: ["budget", "timeline"] });
+  assertEquals(effectiveConstraints("Use 96-well plates.", v3.plan), { max_budget_usd: 3000, max_budget_strict: true, max_timeline_weeks: 2, inherited: ["budget", "timeline"] });
 
   // A new number replaces the old one; giving the limit up ends it; a negated verb does not.
   assertEquals(effectiveConstraints("Raise the budget cap to $5,000.", v2).max_budget_usd, 5000);
@@ -337,10 +337,16 @@ Deno.test("budget: several materials lines are compared with the table together,
   const v = verifyPlan(RUN_42C, { hypothesis: BUTYRATE, references: [], fresh: true });
   assertEquals(v.plan.budget?.total_usd, 190, "the first version raised the first line to $190 and summed $260");
   assertEquals(kinds(v.verification).includes("materials_line_corrected"), false);
-  // Short by $65: the first line makes up the difference, once.
+  // Short by $65 over two Materials lines: the difference is a line of its own, once.
   const short = reconcileMaterialsLine({ line_items: [{ category: "Materials", amount_usd: 100 }, { category: "Reagents", amount_usd: 25 }, { category: "Labour", amount_usd: 900 }], total_usd: 1025 }, RUN_42C.materials);
-  assertEquals(short.change, { category: "Materials", stated: 125, table: 190 });
-  assertEquals(short.budget.line_items?.map((li) => li.amount_usd), [165, 25, 900]);
+  assertEquals(short.change, { category: "Materials", stated: 125, table: 190, lines: 2 });
+  assertEquals(short.budget.line_items?.map((li) => li.amount_usd), [100, 25, 900, 65]);
+  assertEquals(short.budget.line_items?.slice(0, 3).map((li) => li.category), ["Materials", "Reagents", "Labour"]);
+  assertEquals(reconcileMaterialsLine(short.budget, RUN_42C.materials).change, null, "a second pass changes nothing");
+  assertEquals(
+    materialsLineNote(short.change!, (n) => "$" + n),
+    "The budget's Materials lines ($125 in total) were raised to the materials table subtotal ($190): the $65 difference is shown as its own line, no listed line was changed, and the total includes it.",
+  );
   // One line, as before.
   assertEquals(reconcileMaterialsLine({ line_items: [{ category: "Materials", amount_usd: 100 }] }, RUN_42C.materials).budget.line_items?.[0].amount_usd, 190);
 });

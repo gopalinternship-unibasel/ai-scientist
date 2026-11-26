@@ -31,13 +31,14 @@ Deno.test("budget cap: the wordings QA round 4 found unread", () => {
     "Spend at most $3k.",
     "Bring the total down to $3,000.",
   ]) {
-    assertEquals(parseRefinementConstraints(text, PARENT_TOTAL), { max_budget_usd: 3000 }, text);
+    const strict = /under|below|less than/i.test(text) && !/or (?:less|under|below)/i.test(text);
+    assertEquals(parseRefinementConstraints(text, PARENT_TOTAL), { max_budget_usd: 3000, ...(strict ? { max_budget_strict: true } : {}) }, text);
   }
 });
 
 Deno.test("budget cap: another currency keeps its number and is named", () => {
-  assertEquals(parseRefinementConstraints("Keep the total budget under CHF 3,000."), { max_budget_usd: 3000, budget_currency: "CHF" });
-  assertEquals(parseRefinementConstraints("Keep the total budget under 3,000 EUR."), { max_budget_usd: 3000, budget_currency: "EUR" });
+  assertEquals(parseRefinementConstraints("Keep the total budget under CHF 3,000."), { max_budget_usd: 3000, budget_currency: "CHF", max_budget_strict: true });
+  assertEquals(parseRefinementConstraints("Keep the total budget under 3,000 EUR."), { max_budget_usd: 3000, budget_currency: "EUR", max_budget_strict: true });
   assertEquals(parseRefinementConstraints("The budget is 3000 Swiss francs."), { max_budget_usd: 3000, budget_currency: "CHF" });
   assertEquals(parseRefinementConstraints("Budget: £2,500 at most."), { max_budget_usd: 2500, budget_currency: "GBP" });
 
@@ -45,11 +46,11 @@ Deno.test("budget cap: another currency keeps its number and is named", () => {
   const v = verifyPlan(plan, { hypothesis: METFORMIN, references: [], refinementInstruction: "Keep the total budget under CHF 3,000.", fresh: true });
   assertEquals(
     v.verification.issues.find((i) => i.kind === "refinement_budget_not_met")?.detail,
-    "The refinement asked for a budget of at most CHF 3,000 (compared here as $3,000, because the plan is costed in US dollars); this plan totals $4,100 (Labour $4,100), $1,100 over.",
+    "The refinement asked for a budget below CHF 3,000 (compared here as $3,000, because the plan is costed in US dollars); this plan totals $4,100 (Labour $4,100), $1,100 over.",
   );
   assert(refinementConstraintPrompt({ max_budget_usd: 3000, budget_currency: "CHF" }).includes("at most 3000 USD (the instruction says CHF"));
   // The currency travels with an inherited limit.
-  assertEquals(effectiveConstraints("Add a vehicle control.", v.plan), { max_budget_usd: 3000, budget_currency: "CHF", inherited: ["budget"] });
+  assertEquals(effectiveConstraints("Add a vehicle control.", v.plan), { max_budget_usd: 3000, budget_currency: "CHF", max_budget_strict: true, inherited: ["budget"] });
 });
 
 Deno.test("budget cap: number formats", () => {
@@ -145,7 +146,7 @@ Deno.test("budget cap: the refinement of run eaf0d06c is now flagged", () => {
     const v = verifyPlan(structuredClone(plan), { hypothesis: METFORMIN, references: [], refinementInstruction: text, parentPlan: parent, fresh: true });
     assertEquals(
       v.verification.issues.find((i) => i.kind === "refinement_budget_not_met")?.detail,
-      "The refinement asked for a budget of at most $3,000; this plan totals $4,100 (Materials $1,100, Labour $2,000, Overhead $1,000), $1,100 over.",
+      "The refinement asked for a budget " + (/under|below|less than/i.test(text) && !/or (?:less|under|below)/i.test(text) ? "below" : "of at most") + " $3,000; this plan totals $4,100 (Materials $1,100, Labour $2,000, Overhead $1,000), $1,100 over.",
       text,
     );
   }

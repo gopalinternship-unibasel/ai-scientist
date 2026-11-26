@@ -50,3 +50,18 @@ describe("plan checks shown for plans saved before the round-2 fixes", () => {
     expect(note.detail).toBe("4 protocol source(s) cited papers or links that the literature search did not return and were removed.");
   });
 });
+
+describe("materials lines that are short of the materials table", () => {
+  it("keeps the listed lines, shows the difference as its own line and words the note for all lines", () => {
+    const several: ExperimentPlan = {
+      ...base,
+      budget: { currency: "USD", line_items: [{ category: "Materials", amount_usd: 400 }, { category: "Reagents", amount_usd: 300 }, { category: "Labour", amount_usd: 5100 }], total_usd: 5800 },
+    };
+    const lines = shownBudget(several).line_items.map((li) => [li.category, li.amount_usd]);
+    expect(lines.slice(0, 3)).toEqual([["Materials", 400], ["Reagents", 300], ["Labour", 5100]]);
+    expect(lines[3][1]).toBe(595);
+    expect(budgetTotal(shownBudget(several))).toBe(6395);
+    const note = planCheckNotes(several, []).find((n) => n.kind === "materials_line_corrected");
+    expect(note?.detail).toBe("The budget's Materials lines ($700 in total) were raised to the materials table subtotal ($1,295): the $595 difference is shown as its own line, no listed line was changed, and the total includes it.");
+  });
+});

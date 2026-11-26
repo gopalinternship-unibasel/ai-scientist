@@ -152,7 +152,7 @@ Deno.test("house rules from an unrelated trehalose study are dropped, generic an
 // --- refinements (QA: "under $3,000" -> $16,235; "8 weeks" -> 5 months) -----
 
 Deno.test("refinement limits are parsed from the instruction", () => {
-  assertEquals(parseRefinementConstraints("keep total budget under $3,000"), { max_budget_usd: 3000 });
+  assertEquals(parseRefinementConstraints("keep total budget under $3,000"), { max_budget_usd: 3000, max_budget_strict: true });
   assertEquals(parseRefinementConstraints("Shorten the overall timeline to 8 weeks"), { max_timeline_weeks: 8 });
   assertEquals(parseRefinementConstraints("Cut the budget by 50%", 16000), { max_budget_usd: 8000 });
   assertEquals(parseRefinementConstraints("Bring the cost down to $5k and finish within 2 months"), { max_budget_usd: 5000, max_timeline_weeks: 8.69 });
@@ -223,7 +223,7 @@ Deno.test("chooseRepaired keeps the repair only when it clears findings", () => 
   const under = { budget: { currency: "USD", line_items: [{ category: "Labour", amount_usd: 2900 }], total_usd: 2900 } };
   const first = verifyPlan(over, ctx);
   assertEquals(repairableIssues(first.verification).map((i) => i.kind), ["refinement_budget_not_met"]);
-  assert(repairInstruction(repairableIssues(first.verification)).includes("at most $3,000"));
+  assert(repairInstruction(repairableIssues(first.verification)).includes("below $3,000"));
 
   const fixed = chooseRepaired(first, verifyPlan(under, ctx));
   assertEquals(fixed.plan.budget?.total_usd, 2900);

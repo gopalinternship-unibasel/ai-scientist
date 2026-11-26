@@ -182,7 +182,7 @@ Deno.test("budget: v2 40c0b182's $4,030 against the $3,000 refinement cap names 
   const budget = { line_items: [{ category: "Materials", amount_usd: 2030 }, { category: "Labour", amount_usd: 1000 }, { category: "Overhead", amount_usd: 1000 }], total_usd: 4030 };
   const v = verifyPlan({ budget }, { hypothesis: METFORMIN, references: [], refinementInstruction: "Keep the total budget under $3,000." }).verification;
   assertEquals(issue(v, "refinement_budget_not_met")?.detail,
-    "The refinement asked for a budget of at most $3,000; this plan totals $4,030 (Materials $2,030, Labour $1,000, Overhead $1,000), $1,030 over.");
+    "The refinement asked for a budget below $3,000; this plan totals $4,030 (Materials $2,030, Labour $1,000, Overhead $1,000), $1,030 over.");
 });
 
 Deno.test("budget: a cap stated in the hypothesis is checked; an outcome price is not a cap", () => {

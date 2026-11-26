@@ -7,6 +7,7 @@
 import {
   checkBudget,
   displayBudget,
+  materialsLineNote,
   verifiedSource,
   type RefLike,
 } from "../../supabase/functions/_shared/planIntegrity.ts";
@@ -47,7 +48,7 @@ export function planCheckNotes(plan: ExperimentPlan, references: RefLike[]): Pla
     ? {
       kind: "materials_line_corrected",
       severity: "medium",
-      detail: `The budget line "${shown.materialsLine.category}" (${usd(shown.materialsLine.stated)}) was lower than the materials table subtotal (${usd(shown.materialsLine.table)}); it now shows the subtotal, and the total includes it.`,
+      detail: materialsLineNote(shown.materialsLine, usd),
     }
     : null;
 

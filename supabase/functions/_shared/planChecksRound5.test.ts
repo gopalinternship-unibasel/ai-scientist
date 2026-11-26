@@ -50,7 +50,7 @@ Deno.test("budget cap: a cap on the whole plan stays one when the sentence also 
   const v = verifyPlan(plan(9000), { hypothesis: METFORMIN, references: [], refinementInstruction: "Use fewer samples to stay under $3,000.", fresh: true });
   assertEquals(
     v.verification.issues.find((i) => i.kind === "refinement_budget_not_met")?.detail,
-    "The refinement asked for a budget of at most $3,000; this plan totals $9,000 (Labour $9,000), $6,000 over.",
+    "The refinement asked for a budget below $3,000; this plan totals $9,000 (Labour $9,000), $6,000 over.",
   );
 });
 
@@ -79,11 +79,11 @@ Deno.test("budget cap: more ordinary wordings", () => {
     assertEquals(read(text), { max_budget_usd: 3000 }, text);
   }
   assertEquals(read("Budget max. 3000 CHF."), { max_budget_usd: 3000, budget_currency: "CHF" });
-  assertEquals(read("Keep the total budget under 3'000.- CHF."), { max_budget_usd: 3000, budget_currency: "CHF" });
-  assertEquals(read("Keep the total budget under Fr. 3000."), { max_budget_usd: 3000, budget_currency: "CHF" });
-  assertEquals(read("Keep the total budget under 3000CHF."), { max_budget_usd: 3000, budget_currency: "CHF" });
-  assertEquals(read("Keep the total budget under 3,000 CAD."), { max_budget_usd: 3000, budget_currency: "CAD" });
-  assertEquals(read("Keep the total budget under 300,000 yen."), { max_budget_usd: 300000, budget_currency: "JPY" });
+  assertEquals(read("Keep the total budget under 3'000.- CHF."), { max_budget_usd: 3000, budget_currency: "CHF", max_budget_strict: true });
+  assertEquals(read("Keep the total budget under Fr. 3000."), { max_budget_usd: 3000, budget_currency: "CHF", max_budget_strict: true });
+  assertEquals(read("Keep the total budget under 3000CHF."), { max_budget_usd: 3000, budget_currency: "CHF", max_budget_strict: true });
+  assertEquals(read("Keep the total budget under 3,000 CAD."), { max_budget_usd: 3000, budget_currency: "CAD", max_budget_strict: true });
+  assertEquals(read("Keep the total budget under 300,000 yen."), { max_budget_usd: 300000, budget_currency: "JPY", max_budget_strict: true });
 });
 
 Deno.test("budget cap: things that are not a ceiling on the whole plan", () => {
@@ -119,7 +119,7 @@ Deno.test("limits from a replayed correction: the wrapper sentence changes nothi
     assertEquals(read(wrap(section, correction)), {}, correction);
   }
   // A correction that does set a limit on the whole plan is still read.
-  assertEquals(read(wrap("BUDGET", "The total must stay under $3,000.")), { max_budget_usd: 3000 });
+  assertEquals(read(wrap("BUDGET", "The total must stay under $3,000.")), { max_budget_usd: 3000, max_budget_strict: true });
   assertEquals(read(wrap("TIMELINE", "The whole study must fit into 4 weeks.")), { max_timeline_weeks: 4 });
 });
 
@@ -150,9 +150,9 @@ Deno.test("'cheaper' holds next to an inherited cap, and 'not below' is said onl
   // v2 was made under "Keep the total budget under $3,000." and cost $2,900.
   const v2 = verifyPlan(plan(2900), { hypothesis: METFORMIN, references: [], refinementInstruction: "Keep the total budget under $3,000.", fresh: true }).plan;
   const limits = effectiveConstraints("Make it cheaper.", v2);
-  assertEquals(limits, { lower_budget_than_usd: 2900, max_budget_usd: 3000, inherited: ["budget"] });
+  assertEquals(limits, { lower_budget_than_usd: 2900, max_budget_usd: 3000, max_budget_strict: true, inherited: ["budget"] });
   const prompt = refinementConstraintPrompt(limits);
-  assert(prompt.includes("at most 3000 USD") && prompt.includes("clearly lower than the previous plan's 2900 USD"), prompt);
+  assert(prompt.includes("below 3000 USD") && prompt.includes("clearly lower than the previous plan's 2900 USD"), prompt);
   const not = verifyPlan(plan(2950), { hypothesis: METFORMIN, references: [], refinementInstruction: "Make it cheaper.", parentPlan: v2, fresh: true });
   assertEquals(
     not.verification.issues.filter((i) => i.kind === "refinement_budget_not_met").map((i) => i.detail),
@@ -209,7 +209,7 @@ Deno.test("budget cap in the hypothesis: the wordings the first reader read, and
 });
 
 Deno.test("leftovers of the review's probe: 'the total', a restated timeline", () => {
-  assertEquals(read("Keep the total under 3000."), { max_budget_usd: 3000 });
+  assertEquals(read("Keep the total under 3000."), { max_budget_usd: 3000, max_budget_strict: true });
   assertEquals(read("The timeline is 6 weeks; shorten it to 4."), { max_timeline_weeks: 4 });
   assertEquals(read("The timeline is 6 weeks. Reduce it to 3."), { max_timeline_weeks: 3 });
   // Not a restated timeline: the number after "to" is something else.
