@@ -37,4 +37,12 @@ describe("createScopedClient", () => {
     expect(calls[0].get("x-share-token")).toBe("share-tok");
     expect(calls[0].get("Authorization")).not.toBe("Bearer user-jwt");
   });
+
+  it("reuses one client per share token and sign-in state instead of creating a new auth instance each time", () => {
+    const a = createScopedClient({ shareToken: "same" });
+    expect(createScopedClient({ shareToken: "same" })).toBe(a);
+    expect(createScopedClient({ shareToken: "other" })).not.toBe(a);
+    expect(createScopedClient({ shareToken: "same", asSignedInUser: true })).not.toBe(a);
+    expect(createScopedClient()).toBe(createScopedClient({ shareToken: null }));
+  });
 });

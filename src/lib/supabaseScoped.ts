@@ -26,6 +26,23 @@ const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
  * (QA round 2, 9 Nov 2026).
  */
 export function createScopedClient(opts?: { shareToken?: string | null; asSignedInUser?: boolean }) {
+  // One client per (share token, owner token, signed-in) so that pages asking
+  // again (the run page and its feedback buttons) reuse it. Every client
+  // without an accessToken has its own GoTrue auth instance, and several of
+  // them make the browser log "Multiple GoTrueClient instances detected".
+  const key = JSON.stringify([opts?.shareToken ?? null, getOwnerToken(), !!opts?.asSignedInUser]);
+  let client = scopedClients.get(key);
+  if (!client) {
+    client = buildScopedClient(opts);
+    scopedClients.set(key, client);
+  }
+  return client;
+}
+
+type ScopedClient = ReturnType<typeof buildScopedClient>;
+const scopedClients = new Map<string, ScopedClient>();
+
+function buildScopedClient(opts?: { shareToken?: string | null; asSignedInUser?: boolean }) {
   const headers: Record<string, string> = {
     "x-owner-token": getOwnerToken(),
   };
