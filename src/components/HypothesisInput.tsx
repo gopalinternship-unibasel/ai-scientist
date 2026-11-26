@@ -3,6 +3,7 @@ import { ArrowRight, Loader2, Sparkles } from "lucide-react";
 import { SAMPLE_HYPOTHESES } from "@/lib/samples";
 import { Button } from "@/components/ui/button";
 import { checkHypothesis } from "@/lib/hypothesisValidation";
+import { submitShortcutLabel } from "@/lib/platform";
 
 interface Props {
   onSubmit: (hypothesis: string) => void;
@@ -57,7 +58,7 @@ export const HypothesisInput = ({ onSubmit, loading }: Props) => {
         />
         <div className="flex items-center justify-between border-t border-rule px-4 py-2.5">
           <span className="font-mono text-[11px] text-muted-foreground">
-            ⌘ + Enter to generate
+            {submitShortcutLabel()} to generate
           </span>
           <Button
             onClick={() => submit()}
