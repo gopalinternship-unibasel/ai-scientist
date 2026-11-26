@@ -308,6 +308,7 @@ export type Database = {
       claim_anonymous_runs: { Args: { _owner_token: string }; Returns: number }
       cleanup_old_rate_limits: { Args: never; Returns: number }
       cleanup_stale_runs: { Args: never; Returns: number }
+      create_share_link: { Args: { p_run_id: string }; Returns: string }
       corrections_for_distillation: {
         Args: { _domain: string; _limit?: number }
         Returns: {

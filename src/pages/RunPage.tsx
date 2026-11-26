@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { untrackRun, trackRun } from "@/hooks/useBackgroundRunNotifier";
 import { startRunStream } from "@/lib/runStream";
 import { getOwnerToken } from "@/lib/owner";
+import { ensureShareToken, isAnonymousOwner } from "@/lib/shareLink";
 import { appUrl } from "@/lib/appUrl";
 import { parseRunError, hintForKind, isRetryable } from "@/lib/runErrors";
 import { canGiveFeedback, canRefineRun } from "@/lib/runAccess";
@@ -251,21 +252,20 @@ const RunPage = () => {
 
   const onShare = async () => {
     if (!run) return;
-    let token = run.share_token;
+    // A signed-in owner writes share_token (the one runs column an account
+    // may write; migration 20261109200000). An anonymous owner calls
+    // create_share_link (migration 20261126100000), which checks the owner
+    // token header that the scoped client sends.
+    const token = await ensureShareToken(run, {
+      signedIn,
+      writeToken: (runId, t) => supabase.from("runs").update({ share_token: t }).eq("id", runId),
+      rpc: (runId) => client.rpc("create_share_link", { p_run_id: runId }),
+    });
     if (!token) {
-      token = crypto.randomUUID().replace(/-/g, "");
-      // share_token is the one runs column a signed-in owner may write
-      // (migration 20261109200000); everything else is server-only.
-      const { error } = await supabase
-        .from("runs")
-        .update({ share_token: token })
-        .eq("id", run.id);
-      if (error) {
-        toast.error("Could not create share link.");
-        return;
-      }
-      setRun({ ...run, share_token: token });
+      toast.error("Could not create share link.");
+      return;
     }
+    if (token !== run.share_token) setRun({ ...run, share_token: token });
     const url = appUrl(`/runs/${run.id}?t=${token}`);
     try {
       await navigator.clipboard.writeText(url);
@@ -361,6 +361,9 @@ const RunPage = () => {
 
   const inFlight = run.status === "pending" || run.status === "qc" || run.status === "plan";
   const isOwner = !!user && run.owner_user_id === user.id;
+  // Who may create the share link: the signed-in owner, or the browser that
+  // holds the anonymous owner token of a run no account owns.
+  const canShare = (isOwner || isAnonymousOwner({ signedIn, shareToken, ownerUserId: run.owner_user_id })) && run.status === "done";
   const canRefine = canRefineRun({
     status: run.status, hasPlan: !!run.plan, isOwner, signedIn: !!user, shareToken,
   });
@@ -412,7 +415,7 @@ const RunPage = () => {
               )}
             </div>
             <div className="flex flex-shrink-0 flex-wrap items-center gap-2 no-print sm:justify-end">
-              {isOwner && run.status === "done" && (
+              {canShare && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -559,7 +562,7 @@ const RunPage = () => {
                     canGiveFeedback={feedbackAllowed}
                     ownerUserId={run.owner_user_id}
                     appliedFeedback={run.applied_feedback ?? null}
-                    onShare={isOwner && run.status === "done" ? onShare : undefined}
+                    onShare={canShare ? onShare : undefined}
                   />
                 </ErrorBoundary>
               )}
