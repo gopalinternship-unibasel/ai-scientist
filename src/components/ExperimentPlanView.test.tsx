@@ -174,7 +174,7 @@ describe("ExperimentPlanView catalog numbers (QA round 3)", () => {
 describe("ExperimentPlanView materials on a phone", () => {
   it("labels every value of a material so the stacked card shows Unit and Total without a sideways scroll", () => {
     renderView();
-    const table = screen.getByTestId("materials-table");
+    const table = screen.getAllByTestId("materials-table")[0];
     const row = table.querySelector("tbody tr")!;
     const labels = [...row.querySelectorAll("td[data-label]")].map((td) => td.getAttribute("data-label"));
     expect(labels).toEqual(["Supplier", "Cat #", "Qty", "Unit", "Total"]);
